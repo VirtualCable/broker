@@ -443,6 +443,7 @@ class TableBuilder:
     style_info: types.rest.RowStyleInfo
     filter_fields: list[str]
     field_mappings: dict[str, str]
+    sort_fields: list[str]
 
     def __init__(self, title: str, subtitle: str | None = None) -> None:
         # NOTE: USe table_name on a later iteration of the code
@@ -452,6 +453,7 @@ class TableBuilder:
         self.style_info = types.rest.RowStyleInfo.null()
         self.filter_fields = []
         self.field_mappings = {}
+        self.sort_fields = []
 
     def _add_field(
         self,
@@ -573,6 +575,13 @@ class TableBuilder:
         self.field_mappings = kwargs
         return self
 
+    def with_sort_fields(self, *fields: str) -> typing.Self:
+        """
+        Sets the computed fields the handler sorts by itself, kept out of the filter fields.
+        """
+        self.sort_fields = list(fields)
+        return self
+
     def build(self) -> types.rest.TableInfo:
         """
         Returns the table info for the table fields.
@@ -584,4 +593,5 @@ class TableBuilder:
             subtitle=self.subtitle,
             filter_fields=self.filter_fields,
             field_mappings=self.field_mappings,
+            sort_fields=self.sort_fields,
         )

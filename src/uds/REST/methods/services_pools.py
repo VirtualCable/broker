@@ -193,6 +193,7 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
         .text_column(name="tags", title=_("tags"), visible=False)
         .row_style(prefix="row-state-", field="state")
         .with_filter_fields("name", "state")
+        .with_sort_fields("user_services_count", "user_services_in_preparation", "pool_group_name", "parent")
         .build()
     )
 
@@ -310,7 +311,7 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
             )
             _, is_descending = field_info
             order_by_field = "-valid_count" if is_descending else "valid_count"
-            return qs.order_by(order_by_field)
+            return qs.order_by(order_by_field, "pk")
         if field_info := self.get_sort_field_info("user_services_in_preparation"):
             # Annotate the count
             qs = qs.annotate(
@@ -318,15 +319,15 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
             )
             _, is_descending = field_info
             order_by_field = "-preparing_count" if is_descending else "preparing_count"
-            return qs.order_by(order_by_field)
+            return qs.order_by(order_by_field, "pk")
         if field_info := self.get_sort_field_info("pool_group_name"):
             _, is_descending = field_info
             order_by_field = "-servicesPoolGroup__name" if is_descending else "servicesPoolGroup__name"
-            return qs.order_by(order_by_field)
+            return qs.order_by(order_by_field, "pk")
         if field_info := self.get_sort_field_info("parent"):
             _, is_descending = field_info
             order_by_field = "-service__name" if is_descending else "service__name"
-            return qs.order_by(order_by_field)
+            return qs.order_by(order_by_field, "pk")
 
         if field_info := self.get_sort_field_info("usage"):
             # Not perfect, but almost.. some times max comes from elsewhere, and we

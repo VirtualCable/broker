@@ -506,7 +506,7 @@ class DetailHandler(BaseModelHandler[T_Item], abc.ABC):
     def odata_orderby_allowed_fields(self) -> collections.abc.Set[str] | None:
         """Restricts ``$orderby`` to filterable plus rendered detail table fields."""
         table = self._odata_table()
-        allowed = set(table.filter_fields) | {field.name for field in table.fields}
+        allowed = set(table.filter_fields) | {field.name for field in table.fields} | set(table.sort_fields)
         return frozenset(allowed) if allowed else None
 
     def get_gui(self, parent: models.Model, for_type: str) -> list[types.ui.GuiElement]:

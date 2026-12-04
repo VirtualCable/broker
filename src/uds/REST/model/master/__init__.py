@@ -171,7 +171,11 @@ class ModelHandler(BaseModelHandler[T_Item], abc.ABC):
         neither filterable nor rendered (``password`` being the target case)
         become unreachable through OData.
         """
-        allowed = set(self.TABLE.filter_fields) | {field.name for field in self.TABLE.fields}
+        allowed = (
+            set(self.TABLE.filter_fields)
+            | {field.name for field in self.TABLE.fields}
+            | set(self.TABLE.sort_fields)
+        )
         return frozenset(allowed) if allowed else None
 
     # This methods must be override, depending on what is provided

@@ -436,6 +436,8 @@ class TableInfo:
     subtitle: str | None = None
     filter_fields: list[str] = dataclasses.field(default_factory=list[str])
     field_mappings: dict[str, str] = dataclasses.field(default_factory=dict[str, str])
+    # Computed columns the handler can sort but that are not queryable by $filter
+    sort_fields: list[str] = dataclasses.field(default_factory=list[str])
 
     def as_dict(self) -> dict[str, typing.Any]:
         return {
@@ -445,6 +447,7 @@ class TableInfo:
             "subtitle": self.subtitle or "",
             "filter_fields": self.filter_fields,
             "field_mappings": self.field_mappings,
+            "sort_fields": self.sort_fields,
         }
 
     @staticmethod
