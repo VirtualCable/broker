@@ -29,24 +29,41 @@ Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import os.path
-import typing
+import tempfile
 
 from tests.utils.test import UDSTestCase
-from uds.core import managers
 from uds.core.consts.system import VERSION
-from uds.osmanagers.WindowsOsManager import windows as windows_osmanager
+from uds.osmanagers.WindowsOsManager import remote_protocol_installers
 
-REMOTE_PROTOCOL_INSTALLER: typing.Final[str] = f"UDSRemoteProtocolSetup-{VERSION}.exe"
+FINAL_INSTALLER = f"UDSRemoteProtocolSetup-{VERSION}.exe"
+TEST_INSTALLER = f"UDSRemoteProtocolSetup-{VERSION}-TEST.exe"
 
 
 class WindowsOsManagerDownloadsTest(UDSTestCase):
-    def test_remote_protocol_installer_is_downloadable(self) -> None:
-        downloadables = {d.name: d for d in managers.downloads_manager().downloadables().values()}
+    def setUp(self) -> None:
+        super().setUp()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
 
-        self.assertIn(REMOTE_PROTOCOL_INSTALLER, downloadables)
-        installer = downloadables[REMOTE_PROTOCOL_INSTALLER]
-        self.assertEqual(installer.mimetype, "application/vnd.microsoft.portable-executable")
-        self.assertEqual(
-            installer.path,
-            os.path.join(os.path.dirname(windows_osmanager.__file__), "files", REMOTE_PROTOCOL_INSTALLER),
-        )
+    def put(self, name: str) -> None:
+        with open(os.path.join(self.tmp.name, name), "wb") as installer:
+            installer.write(b"x")
+
+    def listed(self) -> list[str]:
+        return [name for name, _description in remote_protocol_installers(self.tmp.name)]
+
+    def test_nothing_is_listed_without_an_installer(self) -> None:
+        self.assertEqual(self.listed(), [])
+
+    def test_lists_the_final_installer(self) -> None:
+        self.put(FINAL_INSTALLER)
+        self.assertEqual(self.listed(), [FINAL_INSTALLER])
+
+    def test_lists_a_test_build_under_its_own_name(self) -> None:
+        self.put(TEST_INSTALLER)
+        self.assertEqual(self.listed(), [TEST_INSTALLER])
+
+    def test_lists_both_when_both_are_present(self) -> None:
+        self.put(FINAL_INSTALLER)
+        self.put(TEST_INSTALLER)
+        self.assertEqual(self.listed(), [FINAL_INSTALLER, TEST_INSTALLER])

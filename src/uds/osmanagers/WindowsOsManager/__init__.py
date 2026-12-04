@@ -64,9 +64,32 @@ managers.downloads_manager().register(
     mimetype="application/vnd.microsoft.portable-executable",
 )
 
-managers.downloads_manager().register(
-    f"UDSRemoteProtocolSetup-{VERSION}.exe",
-    _("UDS Remote Protocol Server for windows machines. Required by the UDS Remote Protocol transport."),
-    _mypath + f"/files/UDSRemoteProtocolSetup-{VERSION}.exe",
-    mimetype="application/vnd.microsoft.portable-executable",
+# Only installers present in files/ are listed: the packer ships one of them, and a
+# listed file that is missing would be a download link that cannot be served.
+REMOTE_PROTOCOL_INSTALLERS: typing.Final[tuple[tuple[str, str], ...]] = (
+    (
+        f"UDSRemoteProtocolSetup-{VERSION}.exe",
+        _("UDS Remote Protocol Server for windows machines. Required by the UDS Remote Protocol transport."),
+    ),
+    (
+        f"UDSRemoteProtocolSetup-{VERSION}-TEST.exe",
+        _("UDS Remote Protocol Server TEST build for windows machines. Not for production."),
+    ),
 )
+
+
+def remote_protocol_installers(folder: str) -> list[tuple[str, str]]:
+    return [
+        (name, description)
+        for name, description in REMOTE_PROTOCOL_INSTALLERS
+        if os.path.isfile(os.path.join(folder, name))
+    ]
+
+
+for installer, description in remote_protocol_installers(_mypath + "/files"):
+    managers.downloads_manager().register(
+        installer,
+        description,
+        _mypath + f"/files/{installer}",
+        mimetype="application/vnd.microsoft.portable-executable",
+    )
