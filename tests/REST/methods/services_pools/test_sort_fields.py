@@ -32,6 +32,7 @@ import collections.abc
 import typing
 
 from uds import models
+from uds.core.types.rest.api import ODataParams
 from uds.core.types.states import State
 from uds.core.util import ui as ui_utils
 from uds.REST.methods.services_pools import ServicesPools
@@ -126,6 +127,19 @@ class ServicePoolSortFieldsTest(rest.test.RESTTestCase):
             paged += self._list("user_services_count desc", top=2, skip=skip)
 
         self.assertEqual(paged, everything)
+
+    def test_every_computed_order_ends_on_pk(self) -> None:
+        # SQLite returns ties in insertion order anyway: only the query shows the tiebreak
+        for field in COMPUTED_SORT_FIELDS:
+            for direction in ("asc", "desc"):
+                with self.subTest(field=field, direction=direction):
+                    handler = object.__new__(ServicesPools)
+                    typing.cast(typing.Any, handler)._odata = ODataParams.from_dict(
+                        {"$orderby": f"{field} {direction}"}
+                    )
+                    ordered = handler.apply_sort(models.ServicePool.objects.all())
+
+                    self.assertEqual(typing.cast(typing.Any, ordered).query.order_by[-1], "pk")
 
     def test_orderby_accepts_a_sort_field_that_is_not_rendered(self) -> None:
         handler = object.__new__(ServicesPools)
