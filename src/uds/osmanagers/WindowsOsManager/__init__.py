@@ -29,6 +29,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import os.path
@@ -60,5 +61,12 @@ managers.downloads_manager().register(
     f"UDSActorUnmanagedSetup-{VERSION}.exe",
     _("UDS Actor for Unmanaged windows machines. Used ONLY for static machines."),
     _mypath + f"/files/UDSActorUnmanagedSetup-{VERSION}.exe",
+    mimetype="application/vnd.microsoft.portable-executable",
+)
+
+managers.downloads_manager().register(
+    f"UDSRemoteProtocolSetup-{VERSION}.exe",
+    _("UDS Remote Protocol Server for windows machines. Required by the UDS Remote Protocol transport."),
+    _mypath + f"/files/UDSRemoteProtocolSetup-{VERSION}.exe",
     mimetype="application/vnd.microsoft.portable-executable",
 )
