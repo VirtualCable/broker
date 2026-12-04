@@ -30,13 +30,16 @@ Author: Andres Schumann, aschumann at virtualcable dot es
 
 import os.path
 import tempfile
+import typing
 
 from tests.utils.test import UDSTestCase
 from uds.core.consts.system import VERSION
-from uds.osmanagers.WindowsOsManager import remote_protocol_installers
+from uds.osmanagers.WindowsOsManager import REMOTE_PROTOCOL_INSTALLERS, register_remote_protocol_installers
 
 FINAL_INSTALLER = f"UDSRemoteProtocolSetup-{VERSION}.exe"
 TEST_INSTALLER = f"UDSRemoteProtocolSetup-{VERSION}-TEST.exe"
+MIMETYPE = "application/vnd.microsoft.portable-executable"
+DESCRIPTIONS: typing.Final[dict[str, str]] = dict(REMOTE_PROTOCOL_INSTALLERS)
 
 
 class WindowsOsManagerDownloadsTest(UDSTestCase):
@@ -49,21 +52,43 @@ class WindowsOsManagerDownloadsTest(UDSTestCase):
         with open(os.path.join(self.tmp.name, name), "wb") as installer:
             installer.write(b"x")
 
-    def listed(self) -> list[str]:
-        return [name for name, _description in remote_protocol_installers(self.tmp.name)]
+    def registrations(self) -> list[tuple[tuple[object, ...], dict[str, object]]]:
+        calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+        register_remote_protocol_installers(self.tmp.name, lambda *args, **kwargs: calls.append((args, kwargs)))
+        return calls
 
-    def test_nothing_is_listed_without_an_installer(self) -> None:
-        self.assertEqual(self.listed(), [])
+    def test_nothing_is_registered_without_an_installer(self) -> None:
+        self.assertEqual(self.registrations(), [])
 
-    def test_lists_the_final_installer(self) -> None:
+    def test_registers_the_final_installer_with_its_path_and_mimetype(self) -> None:
         self.put(FINAL_INSTALLER)
-        self.assertEqual(self.listed(), [FINAL_INSTALLER])
+        self.assertEqual(
+            self.registrations(),
+            [
+                (
+                    (
+                        FINAL_INSTALLER,
+                        DESCRIPTIONS[FINAL_INSTALLER],
+                        os.path.join(self.tmp.name, FINAL_INSTALLER),
+                    ),
+                    {"mimetype": MIMETYPE},
+                )
+            ],
+        )
 
-    def test_lists_a_test_build_under_its_own_name(self) -> None:
+    def test_registers_a_test_build_under_its_own_name_and_path(self) -> None:
         self.put(TEST_INSTALLER)
-        self.assertEqual(self.listed(), [TEST_INSTALLER])
+        self.assertEqual(
+            self.registrations(),
+            [
+                (
+                    (TEST_INSTALLER, DESCRIPTIONS[TEST_INSTALLER], os.path.join(self.tmp.name, TEST_INSTALLER)),
+                    {"mimetype": MIMETYPE},
+                )
+            ],
+        )
 
-    def test_lists_both_when_both_are_present(self) -> None:
+    def test_registers_both_when_both_are_present(self) -> None:
         self.put(FINAL_INSTALLER)
         self.put(TEST_INSTALLER)
-        self.assertEqual(self.listed(), [FINAL_INSTALLER, TEST_INSTALLER])
+        self.assertEqual([args[0] for args, _kwargs in self.registrations()], [FINAL_INSTALLER, TEST_INSTALLER])

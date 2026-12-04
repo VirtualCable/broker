@@ -32,6 +32,7 @@ Author: Adolfo Gómez, dkmaster at dkmon dot com
 Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
+import collections.abc
 import os.path
 import typing
 
@@ -64,8 +65,6 @@ managers.downloads_manager().register(
     mimetype="application/vnd.microsoft.portable-executable",
 )
 
-# Only installers present in files/ are listed: the packer ships one of them, and a
-# listed file that is missing would be a download link that cannot be served.
 REMOTE_PROTOCOL_INSTALLERS: typing.Final[tuple[tuple[str, str], ...]] = (
     (
         f"UDSRemoteProtocolSetup-{VERSION}.exe",
@@ -78,18 +77,12 @@ REMOTE_PROTOCOL_INSTALLERS: typing.Final[tuple[tuple[str, str], ...]] = (
 )
 
 
-def remote_protocol_installers(folder: str) -> list[tuple[str, str]]:
-    return [
-        (name, description)
-        for name, description in REMOTE_PROTOCOL_INSTALLERS
-        if os.path.isfile(os.path.join(folder, name))
-    ]
+def register_remote_protocol_installers(folder: str, register: collections.abc.Callable[..., None]) -> None:
+    # Some builds ship neither installer, so only the files that are present are listed.
+    for name, description in REMOTE_PROTOCOL_INSTALLERS:
+        path = os.path.join(folder, name)
+        if os.path.isfile(path):
+            register(name, description, path, mimetype="application/vnd.microsoft.portable-executable")
 
 
-for installer, description in remote_protocol_installers(_mypath + "/files"):
-    managers.downloads_manager().register(
-        installer,
-        description,
-        _mypath + f"/files/{installer}",
-        mimetype="application/vnd.microsoft.portable-executable",
-    )
+register_remote_protocol_installers(_mypath + "/files", managers.downloads_manager().register)
