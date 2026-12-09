@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#777"/>
+      <stop offset=".35" stop-color="#d5d5d5"/>
+      <stop offset=".65" stop-color="#a3a3a3"/>
+      <stop offset="1" stop-color="#646464"/>
+    </linearGradient>
+    <linearGradient id="foot" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#bcbcbc"/>
+      <stop offset="1" stop-color="#777"/>
+    </linearGradient>
+  </defs>
+  <g id="background">
+    <path fill="#fff" d="M0 0H1024V1024H0Z"/>
+  </g>
+  <g id="upright-supports" fill="url(#metal)">
+    <path d="M339 0H374V678H339Z"/>
+    <path d="M410 0H445V710H410Z"/>
+    <path d="M490 0H525V646H490Z"/>
+    <path d="M566 0H602V723H566Z"/>
+    <path d="M640 0H678V659H640Z"/>
+  </g>
+  <g id="support-highlights" fill="#eeeeef">
+    <path d="M346 0H355V659H346Z"/>
+    <path d="M416 0H426V704H416Z"/>
+    <path d="M573 0H582V714H573Z"/>
+    <path d="M650 0H659V646H650Z"/>
+  </g>
+  <g id="upper-loop">
+    <path fill="#b0b0b0" d="M480 614C442 589 426 550 438 512 448 483 474 474 499 480L525 506 506 525 486 506C467 499 458 512 461 531 461 557 477 576 499 586L506 621Z"/>
+    <path fill="#dedede" d="M442 525C438 499 461 486 480 493L493 502 480 512C467 506 454 512 454 531Z"/>
+  </g>
+  <g id="lower-handle">
+    <path fill="url(#metal)" fill-rule="evenodd" d="M454 646C474 627 518 630 544 650 570 672 582 710 576 742L557 787H454L435 742C429 704 435 666 454 646ZM480 672C461 685 458 717 467 742L480 762H541L550 736C557 707 544 672 525 666 509 659 493 662 480 672Z"/>
+  </g>
+  <g id="base">
+    <path fill="url(#foot)" d="M288 717H691L723 755 691 806H291L262 762Z"/>
+    <path fill="#e4e4e4" d="M294 717H685L698 736H288Z"/>
+    <path fill="#777" d="M272 762H717V781H272Z"/>
+    <path fill="#aaa" d="M294 806H691V832H294Z"/>
+  </g>
+</svg>

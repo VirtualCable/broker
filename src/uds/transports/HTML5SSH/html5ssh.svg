@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="frame-shading" x1="0" y1="64" x2="0" y2="960" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#bcbcbc"/>
+      <stop offset=".48" stop-color="#969696"/>
+      <stop offset="1" stop-color="#777"/>
+    </linearGradient>
+    <linearGradient id="screen-shading" x1="144" y1="144" x2="752" y2="736" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#686868"/>
+      <stop offset=".55" stop-color="#4d4d4d"/>
+      <stop offset="1" stop-color="#353535"/>
+    </linearGradient>
+    <linearGradient id="glass-reflection" x1="128" y1="128" x2="480" y2="480" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="speaker-perforations" width="23" height="43" patternUnits="userSpaceOnUse" x="0" y="0">
+      <path d="M0 0H8V14H0Z" fill="#555" opacity=".65"/>
+    </pattern>
+    <pattern id="reflection-texture" width="59" height="74" patternUnits="userSpaceOnUse" x="0" y="0">
+      <path d="M8 11 16 3 22 11 16 18ZM38 45 45 38 53 45 45 53Z" fill="#fff" opacity=".055"/>
+    </pattern>
+  </defs>
+  <g id="cast-shadow">
+    <path d="M96 864H944Q1008 864 1008 904V931Q1008 968 952 968H85Q32 968 32 931V912Q32 880 96 864Z" fill="#000" opacity=".16"/>
+    <path d="M93 872H944Q981 872 984 904V923Q984 949 944 949H93Q56 949 56 923V904Q56 872 93 872Z" fill="#000" opacity=".12"/>
+  </g>
+  <g id="monitor-frame">
+    <path d="M93 54H920Q971 54 971 106V899Q971 952 917 952H91Q38 952 38 899V106Q38 54 93 54Z" fill="#383838"/>
+    <path d="M94 66H915Q958 66 958 109V893Q958 936 915 936H94Q51 936 51 893V109Q51 66 94 66Z" fill="url(#frame-shading)"/>
+    <path d="M99 74H910Q947 74 947 109V891Q947 928 910 928H99Q62 928 62 891V109Q62 74 99 74Z" fill="#d3d3d3"/>
+  </g>
+  <g id="display">
+    <path d="M99 94H910Q926 94 926 112V750H96V112Q96 94 99 94Z" fill="#272727"/>
+    <path d="M109 120H915V734H109Z" fill="url(#screen-shading)"/>
+    <path d="M109 120H915V134L109 488Z" fill="url(#glass-reflection)"/>
+  </g>
+  <g id="terminal-prompt">
+    <path d="M165 288 283 352Q290 357 283 363L165 430 154 410 253 358 154 310Z" fill="#fff" opacity=".95"/>
+    <path d="M322 453H445V474H322Z" fill="#f5f5f5"/>
+  </g>
+  <g id="speaker-grille">
+    <path d="M99 768H923V872H99Z" fill="#bcbcbc"/>
+    <path d="M109 779H914V858H109Z" fill="url(#speaker-perforations)"/>
+    <path d="M107 768H915V776H107ZM107 853H915V862H107Z" fill="#dedede"/>
+  </g>
+  <g id="edge-highlights">
+    <path d="M104 107H917V115H112V738H104Z" fill="#eee" opacity=".45"/>
+    <path d="M931 125H939V891H931Z" fill="#ededed" opacity=".35"/>
+    <path d="M80 896H939V909H80Z" fill="#e2e2e2" opacity=".35"/>
+  </g>
+</svg>

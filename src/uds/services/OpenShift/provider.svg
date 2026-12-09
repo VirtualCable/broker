@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="upper-ring-shading" x1="240" y1="96" x2="576" y2="512" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#eb2535"/>
+      <stop offset="1" stop-color="#d91d30"/>
+    </linearGradient>
+    <linearGradient id="lower-ring-shading" x1="480" y1="560" x2="592" y2="976" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f3263b"/>
+      <stop offset="1" stop-color="#df2034"/>
+    </linearGradient>
+    <linearGradient id="connector-shading" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#ef3240"/>
+      <stop offset="1" stop-color="#df2234"/>
+    </linearGradient>
+  </defs>
+  <g id="upper-circular-arrow">
+    <path fill="url(#upper-ring-shading)" d="M66 552C54 414 112 277 218 178 309 90 427 40 546 40 693 40 822 112 893 224L958 210 992 277 747 325 787 290C733 234 656 203 573 203 424 203 296 309 262 453Z"/>
+  </g>
+  <g id="lower-circular-arrow">
+    <path fill="url(#lower-ring-shading)" d="M979 506C994 693 882 867 715 942 570 1006 398 973 280 877L234 787 315 730C370 792 450 826 534 826 678 826 795 730 822 605Z"/>
+  </g>
+  <g id="crossed-connectors">
+    <path fill="url(#connector-shading)" d="M0 643 248 549 267 605 125 661 154 712 275 667 296 722 94 803Z"/>
+    <path fill="url(#connector-shading)" d="M720 411 957 328 978 384 832 438 853 491 989 443 1016 515 770 603Z"/>
+  </g>
+</svg>

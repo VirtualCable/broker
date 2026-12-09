@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="outer-shading" x1="144" y1="144" x2="864" y2="928" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0066ad"/>
+      <stop offset="1" stop-color="#00508d"/>
+    </linearGradient>
+    <linearGradient id="middle-shading" x1="336" y1="240" x2="640" y2="784" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#606060"/>
+      <stop offset="1" stop-color="#414141"/>
+    </linearGradient>
+    <linearGradient id="center-shading" x1="368" y1="160" x2="576" y2="560" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6c6c6c"/>
+      <stop offset="1" stop-color="#505050"/>
+    </linearGradient>
+  </defs>
+  <g id="outer-sweep">
+    <path fill="url(#outer-shading)" d="M262 51 320 198C211 258 138 371 138 512 138 714 304 880 512 880S886 714 886 512C886 378 818 262 715 186L773 83C931 168 1024 328 1024 512 1024 786 794 1018 512 1018S0 786 0 512C0 336 98 174 262 51Z"/>
+  </g>
+  <g id="middle-ring">
+    <path fill="url(#middle-shading)" d="M325 262 376 398C357 426 347 462 347 504 347 590 418 659 504 659S661 590 661 504C661 461 645 422 619 394L682 258C760 307 811 398 811 504 811 675 675 811 504 811S197 675 197 504C197 410 246 320 325 262Z"/>
+  </g>
+  <g id="central-hook">
+    <path fill="url(#center-shading)" d="M437 149C462 141 490 138 518 138 597 138 664 165 712 214L584 402 566 376C554 379 541 379 530 378L587 491C598 518 586 547 560 558 531 571 498 562 485 534Z"/>
+  </g>
+  <g id="upper-arc">
+    <path fill="#555555" d="M291 54C338 24 387 10 440 10 536 10 627 50 691 120L637 195C594 152 536 131 477 131 426 131 381 147 347 176Z"/>
+  </g>
+</svg>

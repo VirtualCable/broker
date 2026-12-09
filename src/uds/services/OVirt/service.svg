@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="card-edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c5c5c5"/>
+      <stop offset="0.65" stop-color="#a9a9a9"/>
+      <stop offset="1" stop-color="#737373"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fafafa"/>
+    </linearGradient>
+  </defs>
+  <g id="card-shadow">
+    <path d="M112 16H912C976 16 1024 64 1024 128V912C1024 976 976 1024 912 1024H112C48 1024 0 976 0 912V128C0 64 48 16 112 16Z" fill="#000" opacity=".2"/>
+  </g>
+  <g id="card">
+    <path d="M112 8H912C968 8 1016 56 1016 112V912C1016 968 968 1016 912 1016H112C56 1016 8 968 8 912V112C8 56 56 8 112 8Z" fill="url(#card-edge)" stroke="#aaa" stroke-width="8"/>
+    <path d="M112 24H912C960 24 1000 64 1000 112V864C1000 912 960 952 912 952H112C64 952 24 912 24 864V112C24 64 64 24 112 24Z" fill="url(#face)"/>
+  </g>
+  <g id="lettering" fill="#79bd3e">
+    <path d="M294 416C184 416 112 496 112 608 112 720 184 800 294 800 408 800 486 720 486 608 486 496 408 416 294 416ZM286 442C368 442 408 512 408 608 408 704 368 768 286 768 211 768 174 704 174 608 174 512 211 442 286 442Z" fill-rule="evenodd"/>
+    <path d="M392 248H483L661 709 838 248H923L678 786H614Z"/>
+  </g>
+  <g id="lower-rim">
+    <path d="M24 866C45 910 77 928 120 928H904C947 928 979 910 1000 866V902C1000 960 960 1000 904 1000H120C64 1000 24 960 24 902Z" fill="#79bd3e"/>
+    <path d="M40 880C56 912 85 928 120 928H904C939 928 968 912 984 880 971 928 944 944 904 944H120C80 944 53 928 40 880Z" fill="#a4d76a" opacity=".65"/>
+  </g>
+</svg>

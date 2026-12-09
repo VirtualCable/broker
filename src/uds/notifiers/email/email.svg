@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="paper-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#faf8ef"/>
+      <stop offset="1" stop-color="#f9f7ec"/>
+    </linearGradient>
+    <linearGradient id="print-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d2ccbb"/>
+      <stop offset="1" stop-color="#cfc7b5"/>
+    </linearGradient>
+    <filter id="soft-shadow" x="-10%" y="-8%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+  </defs>
+  <g id="background">
+    <path fill="#fff" d="M0 0H1024V1024H0Z"/>
+  </g>
+  <g id="paper-shadow">
+    <path fill="#000" opacity=".12" filter="url(#soft-shadow)" d="M219 112H800Q859 112 859 176V901Q859 960 800 960H219Q165 960 165 901V176Q165 112 219 112Z"/>
+    <path fill="#b9b5a9" opacity=".25" d="M229 128H800Q859 128 859 187V901Q859 955 800 955H229Q176 955 176 901V187Q176 128 229 128Z"/>
+  </g>
+  <g id="paper">
+    <path fill="url(#paper-fill)" stroke="#e5e2d7" stroke-width="6" d="M229 112H795Q850 112 850 171V896Q850 942 800 942H229Q178 942 178 891V171Q178 112 229 112Z"/>
+    <path fill="none" stroke="#fffef6" stroke-opacity=".65" d="M234 122H789Q842 122 842 176V891Q842 931 800 931H229Q187 931 187 891V176Q187 122 234 122Z"/>
+  </g>
+  <g id="printed-lines" fill="url(#print-fill)">
+    <path d="M256 190H414V234H256Z"/>
+    <path d="M256 246H622V290H256Z"/>
+    <path d="M256 347H768V393H256Z"/>
+    <path d="M256 414H768V457H256Z"/>
+    <path d="M256 480H768V527H256Z"/>
+    <path d="M256 576H768V622H256Z"/>
+    <path d="M256 640H768V686H256Z"/>
+    <path d="M256 702H512V750H256Z"/>
+    <path d="M640 814H768V862H640Z"/>
+  </g>
+</svg>

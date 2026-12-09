@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="disc-shading" x1="224" y1="144" x2="768" y2="864" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38d3e1"/>
+      <stop offset="1" stop-color="#32d4e4"/>
+    </linearGradient>
+  </defs>
+  <g id="round-emblem">
+    <path fill="url(#disc-shading)" d="M944 512A432 432 0 1 1 80 512 432 432 0 1 1 944 512Z"/>
+  </g>
+  <g id="paper-airplane">
+    <path fill="#d4f8fa" d="M226 518 688 342C709 334 723 344 718 368L650 717C646 739 630 746 613 733L496 635 418 706C411 712 406 717 397 717L398 611 662 402C669 397 664 390 656 397L342 595 227 565C197 557 197 528 226 518Z"/>
+    <path fill="#effdfe" opacity=".55" d="M398 611 662 402C669 397 664 390 656 397L403 590 398 611Z"/>
+  </g>
+</svg>

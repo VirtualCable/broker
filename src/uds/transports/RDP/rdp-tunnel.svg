@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g id="upper-left-panel">
+    <path d="M0 125 404 74V495H0Z" fill="#f3652d"/>
+  </g>
+  <g id="upper-right-panel">
+    <path d="M464 68 1024 0V495H464Z" fill="#80ba00"/>
+  </g>
+  <g id="lower-left-panel">
+    <path d="M0 534H404V955L0 891Z" fill="#00b0e4"/>
+  </g>
+  <g id="lower-right-panel">
+    <path d="M464 534H1024V1024L464 955Z" fill="#ffc600"/>
+  </g>
+  <g id="cloud">
+    <path d="M723 938C683 938 652 911 652 873 652 840 675 812 707 805 716 775 740 759 769 759 785 734 812 719 843 719 888 719 922 750 927 793 956 802 976 824 976 853 997 872 1002 895 991 917 983 930 968 938 950 938Z" fill="#00b2e7" stroke="#a9c9d6" stroke-linejoin="round" stroke-width="11"/>
+  </g>
+</svg>

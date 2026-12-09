@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="case" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#f0f1ed"/>
+      <stop offset=".35" stop-color="#c9cbc7"/>
+      <stop offset="1" stop-color="#929792"/>
+    </linearGradient>
+    <linearGradient id="case-edge" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#a9aeaa"/>
+      <stop offset=".5" stop-color="#d4d7d1"/>
+      <stop offset="1" stop-color="#777e77"/>
+    </linearGradient>
+    <linearGradient id="cover" x1="0" y1="0" x2=".3" y2="1">
+      <stop stop-color="#e3e4df"/>
+      <stop offset=".48" stop-color="#c6c8c3"/>
+      <stop offset="1" stop-color="#a4aaa3"/>
+    </linearGradient>
+    <linearGradient id="cover-edge" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#787b74"/>
+      <stop offset="1" stop-color="#414940"/>
+    </linearGradient>
+    <linearGradient id="feather-fill" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#d92f18"/>
+      <stop offset=".5" stop-color="#ee431c"/>
+      <stop offset="1" stop-color="#fa7130"/>
+    </linearGradient>
+    <linearGradient id="plastic" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".55" stop-color="#f1f2ed"/>
+      <stop offset="1" stop-color="#c4c8c1"/>
+    </linearGradient>
+    <linearGradient id="connector" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#fafbf6"/>
+      <stop offset=".45" stop-color="#c3c9c0"/>
+      <stop offset=".8" stop-color="#e5e8e0"/>
+      <stop offset="1" stop-color="#959e94"/>
+    </linearGradient>
+    <linearGradient id="plug" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffc52b"/>
+      <stop offset="1" stop-color="#dc8d00"/>
+    </linearGradient>
+    <radialGradient id="cloud-light" cx=".4" cy=".35" r=".75">
+      <stop stop-color="#fff"/>
+      <stop offset=".62" stop-color="#f7fcff"/>
+      <stop offset="1" stop-color="#b8dff1"/>
+    </radialGradient>
+    <linearGradient id="cloud-base" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".65" stop-color="#eaf6fe"/>
+      <stop offset="1" stop-color="#a7d0e7"/>
+    </linearGradient>
+  </defs>
+
+  <g id="background">
+    <path fill="#fff" d="M0 0H1024V1024H0Z"/>
+  </g>
+
+  <g id="device-shadow">
+    <path fill="#6e746b" opacity=".12" d="M176 76H743C800 76 831 108 831 161V741C831 792 796 823 747 823H161C120 823 96 792 96 745V165C96 116 128 76 176 76Z"/>
+  </g>
+
+  <g id="device-housing">
+    <path fill="url(#case-edge)" stroke="#a6aaa3" d="M177 73H737C783 73 813 102 813 148V737C813 786 786 811 740 811H175C128 811 105 783 105 740V148C105 102 131 73 177 73Z" stroke-width="5"/>
+    <path fill="url(#cover)" stroke="#737a70" d="M181 84H730C770 84 796 108 796 146V738C796 778 776 797 736 797H181C139 797 119 776 119 737V151C119 111 141 84 181 84Z" stroke-width="7"/>
+    <path fill="none" stroke="#fff" stroke-opacity=".7" d="M187 90H721C765 90 787 113 787 154V733C787 771 770 788 735 788H186C143 788 126 771 126 735V154C126 113 147 90 187 90Z" stroke-width="6"/>
+    <path fill="#f5f6f0" opacity=".28" d="M135 159C135 118 156 100 194 100H721C738 100 751 104 762 113H197C166 113 148 129 148 161V729H135Z"/>
+    <path fill="#747d72" opacity=".4" d="M756 121C771 126 776 137 776 159V728C776 764 760 778 732 778H194V769H732C754 769 767 758 767 728V159C767 142 764 131 756 121Z"/>
+  </g>
+
+  <g id="insect-relief-shadow">
+    <path fill="#6e756b" opacity=".25" d="M193 383C290 357 374 309 453 261 530 216 613 176 703 167L719 183C639 221 569 257 484 305 384 359 299 388 193 391Z"/>
+  </g>
+
+  <g id="insect">
+    <path fill="#b12d18" d="M177 371C265 353 337 320 414 274 495 224 566 177 641 151L698 142C674 173 643 201 600 223 527 261 461 288 392 321 319 356 250 379 177 371Z"/>
+    <path fill="url(#feather-fill)" stroke="#c94320" d="M195 364C268 347 337 316 401 277 476 231 530 199 601 172 641 157 676 149 706 147 688 173 665 193 632 210 583 236 535 257 479 283 385 328 298 359 195 364Z" stroke-width="4"/>
+    <path fill="#ff9860" opacity=".8" d="M221 359C299 335 357 303 417 263 482 220 537 189 600 165 616 159 629 157 641 156 576 184 513 218 457 254 381 303 312 338 221 359Z"/>
+    <path fill="#c82f18" d="M275 349C367 318 458 262 532 221 588 191 642 169 701 152 646 178 594 204 544 232 458 277 372 322 275 349Z"/>
+    <path fill="#f7a06d" opacity=".45" d="M366 314C440 268 515 230 591 198 627 183 655 169 678 162 644 180 611 195 580 210 510 243 445 279 366 314Z"/>
+    <path fill="#e84b24" d="M428 278C476 229 540 183 604 156 632 145 656 140 685 139 666 152 642 161 619 172 548 205 493 239 428 278Z"/>
+    <path fill="#ffd0a2" opacity=".6" d="M480 239C517 208 550 187 589 167 604 159 624 151 641 149 587 176 539 203 480 239Z"/>
+  </g>
+
+  <g id="insect-head-and-antenna">
+    <path fill="#efd02c" stroke="#bda72c" d="M684 156C697 140 713 129 730 129L738 137 728 158 706 167Z" stroke-width="3"/>
+    <path fill="#f5df68" d="M702 142 723 133 729 139 708 152Z"/>
+    <path fill="#65a33b" stroke="#4a8734" d="M723 151C733 142 743 140 752 144 761 146 761 157 756 167 752 176 746 181 738 176 729 171 723 162 723 151Z" stroke-width="3"/>
+    <path fill="#9ace62" d="M730 151C736 145 743 146 748 149 748 157 744 162 740 165 733 164 729 158 730 151Z"/>
+    <path fill="#3e7130" d="M742 146C746 145 749 147 749 151 750 156 748 160 745 161 741 161 739 157 739 153 739 150 740 148 742 146Z"/>
+  </g>
+
+  <g id="insect-gripper">
+    <path fill="#9a3020" d="M676 176 715 171 722 195 693 208 671 197Z"/>
+    <path fill="#f47b43" d="M684 179 712 176 714 189 685 196Z"/>
+    <path fill="url(#connector)" stroke="#858e80" d="M667 193 689 192 686 220 663 227 652 213Z" stroke-width="5"/>
+    <path fill="url(#connector)" stroke="#858e80" d="M716 191 737 187 748 205 740 222 720 219Z" stroke-width="5"/>
+    <path fill="#f4d44d" d="M665 207 684 204 682 217 665 220Z"/>
+  </g>
+
+  <g id="inset-label">
+    <path fill="#8e958a" opacity=".5" d="M374 368H566V524H374Z"/>
+    <path fill="#373c33" d="M381 364H563V518H381Z"/>
+    <path fill="#262c25" d="M395 378H548V503H395Z"/>
+    <path fill="url(#plug)" stroke="#e8b82a" d="M407 394H441V410H407ZM450 394H484V410H450ZM492 394H533V410H492Z" stroke-width="3"/>
+    <path fill="#ffe174" d="M407 396H439V400H407ZM452 396H482V400H452ZM495 396H532V400H495Z"/>
+    <path fill="#b77a0b" d="M408 435H417V449H408ZM422 435H433V439H425V441H432V445H425V449H422ZM439 435H443V449H439ZM447 435H458V439H451V441H457V445H451V449H447ZM463 435H467V445H474V449H463ZM479 435H491V439H484V449H479ZM497 435H508V449H497ZM501 439V445H505V439ZM513 435H517V445H524V449H513Z"/>
+  </g>
+
+  <g id="connection-socket-shadow">
+    <path fill="#7b8276" opacity=".35" d="M614 568 749 550 885 594 890 649 814 677 823 755 742 796 638 751 610 653Z"/>
+    <path fill="#5e695a" opacity=".2" d="M664 740C764 738 866 787 939 843 971 868 1001 914 971 936 941 958 866 940 805 916L657 821Z"/>
+  </g>
+
+  <g id="connection-socket">
+    <path fill="url(#socket-edge)" stroke="#969d91" d="M609 571 736 552 869 590 863 632 788 659 798 739 735 779 638 737 610 639Z" stroke-width="5"/>
+    <path fill="#f7f8f2" d="M616 575 739 563 858 594 786 619Z"/>
+    <path fill="#b4bcb0" d="M786 619 858 594 857 627 784 651Z"/>
+    <path fill="url(#connector)" stroke="#b0b7aa" d="M624 585 781 621 789 741 739 765 650 729Z" stroke-width="4"/>
+    <path fill="#fff" opacity=".8" d="M633 592 654 597 675 728 658 720Z"/>
+    <path fill="#8f998b" opacity=".5" d="M765 633 779 629 785 735 767 744Z"/>
+    <path fill="#e8ece3" d="M672 639 757 659 762 722 691 704Z"/>
+    <path fill="#b9c0b2" d="M689 652 745 666 749 705 696 692Z"/>
+  </g>
+
+  <g id="screwdriver-shaft">
+    <path fill="url(#connector)" stroke="#929b8b" d="M727 663 755 649 943 857 951 886 926 904 898 886Z" stroke-width="5"/>
+    <path fill="#fff" opacity=".8" d="M748 666 758 669 941 863 933 870Z"/>
+    <path fill="#a8b09e" d="M911 858 938 873 945 887 925 897 902 881Z"/>
+  </g>
+
+  <g id="screwdriver-handle">
+    <path fill="url(#plastic)" stroke="#aebbc0" d="M654 719C677 716 709 732 733 745L931 861C966 879 982 898 976 916 969 938 941 939 906 929 870 920 838 901 807 883L659 783C633 765 628 743 654 719Z" stroke-width="6"/>
+    <path fill="#fff" opacity=".8" d="M663 728C681 729 707 742 730 756L919 869C938 881 954 891 956 901 922 891 891 875 859 856L675 749C666 743 659 735 663 728Z"/>
+    <path fill="#c7cfcb" opacity=".65" d="M661 773C683 786 701 800 721 813L902 920C932 934 959 933 971 917 966 935 936 935 906 926 875 917 843 900 812 880Z"/>
+  </g>
+
+  <g id="cloud-shadow">
+    <path fill="#7d8b8e" opacity=".2" d="M65 880C70 838 106 812 152 807 165 759 210 732 254 745 297 756 322 786 330 821 370 827 389 853 384 884 377 906 347 911 312 911H113C76 911 61 904 65 880Z"/>
+  </g>
+
+  <g id="cloud">
+    <path fill="url(#cloud-base)" stroke="#94bfd7" d="M62 872C63 857 72 847 87 846 89 818 113 797 139 801 148 765 181 746 212 756 229 732 259 727 282 746 305 758 316 780 318 805 353 802 380 823 380 853 380 884 360 897 333 897H101C76 897 61 892 62 872Z" stroke-width="6"/>
+    <path fill="url(#cloud-light)" d="M94 867C90 840 109 818 135 821 142 792 163 775 190 776 198 754 225 745 245 757 259 738 286 744 300 762 312 777 315 795 313 816 342 812 366 827 366 851 366 873 350 883 330 883H109C97 883 93 877 94 867Z"/>
+    <path fill="#fff" opacity=".7" d="M118 830C125 812 145 804 160 808 170 777 195 766 218 774 229 759 245 751 262 754 281 756 295 770 300 787 288 776 274 772 259 776 245 765 228 771 221 783 195 777 180 790 171 814 155 810 133 818 118 830Z"/>
+  </g>
+</svg>
