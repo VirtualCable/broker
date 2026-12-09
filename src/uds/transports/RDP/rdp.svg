@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g id="background">
+    <path fill="#fff" d="M0 0H1024V1024H0Z"/>
+  </g>
+  <g id="upper-left-pane">
+    <path fill="#fa642d" d="M0 127 411 79V487H0Z"/>
+  </g>
+  <g id="upper-right-pane">
+    <path fill="#80b900" d="M465 70 1024 0V487H465Z"/>
+  </g>
+  <g id="lower-left-pane">
+    <path fill="#00b6dc" d="M0 531H411V939L0 877Z"/>
+  </g>
+  <g id="lower-right-pane">
+    <path fill="#ffca00" d="M465 531H1024V1024L465 953Z"/>
+  </g>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="housing" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#d6d9d9"/>
+      <stop offset=".55" stop-color="#969c9e"/>
+      <stop offset="1" stop-color="#e4e6e6"/>
+    </linearGradient>
+    <linearGradient id="stand-shading" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#777e82"/>
+      <stop offset=".5" stop-color="#c0c5c6"/>
+      <stop offset="1" stop-color="#737b7f"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#a8cfe5"/>
+      <stop offset=".5" stop-color="#83b3d3"/>
+      <stop offset="1" stop-color="#6d94b7"/>
+    </linearGradient>
+    <linearGradient id="frame" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#f1f2ef"/>
+      <stop offset="1" stop-color="#8b9599"/>
+    </linearGradient>
+  </defs>
+  <g id="monitor-stand">
+    <path d="M398 717H594L576 819 678 858 704 896H320L346 858 435 819Z" fill="url(#stand-shading)" stroke="#71787c" stroke-linejoin="round" stroke-width="26"/>
+    <path d="M358 858H666L678 870H346Z" fill="#d1d5d5"/>
+  </g>
+  <g id="monitor-housing">
+    <path d="M77 26H947Q998 26 998 77V691Q998 742 947 742H77Q26 742 26 691V77Q26 26 77 26Z" fill="url(#housing)" stroke="#747d82" stroke-width="32"/>
+    <path d="M77 51H947Q973 51 973 77V685H51V77Q51 51 77 51Z" fill="#e7ebeb"/>
+  </g>
+  <g id="display">
+    <path d="M64 77H960V666H64Z" fill="#303b43"/>
+    <path d="M102 115H922V627H102Z" fill="url(#screen)"/>
+    <path d="M102 115H922V141H128V627H102Z" fill="#d7e7ed" opacity=".35"/>
+  </g>
+</svg>

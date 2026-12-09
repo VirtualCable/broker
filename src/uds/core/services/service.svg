@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="frame" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#eeeeea"/>
+      <stop offset="1" stop-color="#c5c5bc"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#555750"/>
+      <stop offset="1" stop-color="#33372f"/>
+    </linearGradient>
+    <linearGradient id="mountain" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#a4ab50"/>
+      <stop offset="1" stop-color="#687331"/>
+    </linearGradient>
+  </defs>
+  <g id="frame-shadow">
+    <path d="M154 154H870Q942 154 942 225V809Q942 870 870 870H154Q82 870 82 809V225Q82 154 154 154Z" fill="#33352f" opacity=".45"/>
+  </g>
+  <g id="picture-frame">
+    <path d="M128 128H853Q922 128 922 196V802Q922 845 870 845H128Q77 845 77 794V179Q77 128 128 128Z" fill="url(#frame)" stroke="#777970" stroke-width="26"/>
+    <path d="M137 154H845Q896 154 896 205V777Q896 819 845 819H137Q102 819 102 785V188Q102 154 137 154Z" fill="#f0f0e9"/>
+  </g>
+  <g id="picture-inset">
+    <path d="M154 188H836Q862 188 862 215V768Q862 794 836 794H154Z" fill="url(#panel)" stroke="#66695d" stroke-width="20"/>
+  </g>
+  <g id="distant-mountain">
+    <path d="M179 563 333 375Q358 350 384 375L486 495 546 461 666 597 717 640H179Z" fill="#9b9e70"/>
+    <path d="M205 563 354 401 461 512 486 495 546 478 674 631H205Z" fill="#c5c6a4"/>
+  </g>
+  <g id="foreground-mountain">
+    <path d="M179 649 282 563 358 589 435 529 512 597 593 563 717 666V768H179Z" fill="url(#mountain)"/>
+    <path d="M179 674 282 597 358 631 435 572 512 640 593 614 700 691V768H179Z" fill="#7e883c" opacity=".65"/>
+  </g>
+  <g id="frame-highlights">
+    <path d="M145 179H836V205H145Z" fill="#fff" opacity=".65"/>
+    <path d="M128 205H145V785H128Z" fill="#fff" opacity=".45"/>
+  </g>
+</svg>

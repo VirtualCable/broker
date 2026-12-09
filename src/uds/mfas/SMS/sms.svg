@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="frame-shading" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#eef3f5"/>
+      <stop offset="1" stop-color="#c5d2d9"/>
+    </linearGradient>
+    <linearGradient id="paper-shading" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="1" stop-color="#f4f6f7"/>
+    </linearGradient>
+    <linearGradient id="binding-shading" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a8bac5"/>
+      <stop offset=".45" stop-color="#e3edf2"/>
+      <stop offset="1" stop-color="#b0c0c9"/>
+    </linearGradient>
+    <linearGradient id="binding-shadow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#496675" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#496671" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g id="document-shadow">
+    <path d="M96 320H928Q992 320 992 384V880Q992 960 912 960H112Q32 960 32 880V384Q32 320 96 320Z" fill="#344d59" opacity=".2"/>
+  </g>
+  <g id="document-frame">
+    <path d="M80 304H944Q992 304 992 352V880Q992 944 928 944H96Q32 944 32 880V352Q32 304 80 304Z" fill="url(#frame-shading)"/>
+    <path d="M80 320H944Q976 320 976 352V880Q976 928 928 928H96Q48 928 48 880V352Q48 320 80 320Z" fill="#e4ebef"/>
+  </g>
+  <g id="document-page">
+    <path d="M80 480H944V864Q944 912 896 912H128Q80 912 80 864Z" fill="url(#paper-shading)"/>
+    <path d="M80 480H96V864Q96 896 128 896H912Q928 896 944 880V864Q944 912 896 912H128Q80 912 80 864Z" fill="#dce4e8"/>
+  </g>
+  <g id="top-binding">
+    <path d="M80 320H944Q976 320 976 352V480H48V352Q48 320 80 320Z" fill="#17b3ef"/>
+    <path d="M80 336H944V464H80Z" fill="#32b7f1"/>
+    <path d="M80 336H944V352H80Z" fill="#53c6f4" opacity=".55"/>
+    <path d="M48 464H976V480H48Z" fill="#098bcc"/>
+  </g>
+  <g id="binding-shadow">
+    <path d="M432 368H560Q576 368 576 384V416Q576 432 560 432H432Q416 432 416 416V384Q416 368 432 368Z" fill="url(#binding-shadow)"/>
+  </g>
+  <g id="top-fastener">
+    <path d="M464 320H544V384H464Z" fill="#c6dbe7"/>
+    <path d="M480 320H528V384H480Z" fill="#e8f0f5"/>
+    <path d="M512 144Q560 144 560 192V336Q560 384 512 384 464 384 464 336V192Q464 144 512 144Z" fill="url(#binding-shading)"/>
+    <path d="M512 176Q528 176 528 192V336Q528 352 512 352 496 352 496 336V192Q496 176 512 176Z" fill="#e9f1f5"/>
+    <path d="M512 192Q520 192 520 200V320Q520 336 512 336 504 336 504 320V200Q504 192 512 192Z" fill="#bccfd9"/>
+    <path d="M488 352Q512 368 536 352V368Q512 384 488 368Z" fill="#91aab9"/>
+  </g>
+  <g id="portrait-panel">
+    <path d="M128 544H368V800H128Z" fill="#d0dce1"/>
+    <path d="M160 576H336V768H160Z" fill="#f7fafb"/>
+    <path d="M256 576C224 576 208 608 208 640V656Q208 688 192 704C160 720 144 736 144 768H368C368 736 352 720 320 704Q304 688 304 656V640C304 608 288 576 256 576Z" fill="#9eafb8"/>
+    <path d="M256 592C232 592 224 616 224 640V664Q224 704 200 720L224 736 208 768H304L288 736 312 720Q288 704 288 664V640C288 616 280 592 256 592Z" fill="#b6c5cc" opacity=".55"/>
+    <path d="M160 768Q160 736 192 720L224 736 208 768Z" fill="#c2cfd5"/>
+  </g>
+  <g id="document-lines" fill="#4b5a62">
+    <path d="M448 544H608V576H448Z"/>
+    <path d="M448 608H736V640H448Z"/>
+    <path d="M448 688H864V720H448Z"/>
+    <path d="M448 752H752V784H448Z"/>
+    <path d="M768 832H848V864H768Z"/>
+  </g>
+</svg>

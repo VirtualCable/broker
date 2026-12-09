@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="panel-light" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#75b6d0"/>
+      <stop offset=".45" stop-color="#3988b0"/>
+      <stop offset="1" stop-color="#18557c"/>
+    </linearGradient>
+    <linearGradient id="panel-edge" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#a7c9d5"/>
+      <stop offset=".5" stop-color="#4b819b"/>
+      <stop offset="1" stop-color="#244d67"/>
+    </linearGradient>
+  </defs>
+  <g id="upper-sheet">
+    <path d="M64 64H448V352H64Z" fill="#29475a"/>
+    <path d="M96 96H416V320H96Z" fill="url(#panel-light)"/>
+    <path d="M96 96H416V128H128V288H96Z" fill="#b0d0da" opacity=".65"/>
+    <path d="M96 320H416V352H64V320Z" fill="#1c3c50"/>
+    <path d="M128 256H256V288H128Z" fill="#8bc2d7" opacity=".65"/>
+  </g>
+  <g id="middle-sheet">
+    <path d="M224 288H672V672H224Z" fill="#29485c"/>
+    <path d="M256 320H640V640H256Z" fill="url(#panel-light)"/>
+    <path d="M256 320H640V352H288V608H256Z" fill="#a6d0df" opacity=".65"/>
+    <path d="M256 640H640V672H224V640Z" fill="#23445a"/>
+    <path d="M320 512H448V576H320Z" fill="#b5d9e5" opacity=".55"/>
+  </g>
+  <g id="lower-sheet">
+    <path d="M512 576H960V864H512Z" fill="#29485e"/>
+    <path d="M544 608H928V832H544Z" fill="url(#panel-light)"/>
+    <path d="M544 608H928V640H576V800H544Z" fill="#b1d3e0" opacity=".65"/>
+    <path d="M544 832H928V864H512V832Z" fill="#2e526b"/>
+  </g>
+</svg>

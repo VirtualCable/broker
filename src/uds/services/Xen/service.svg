@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<g id="outer-rim">
+    <circle cx="497" cy="497" r="493" fill="#171b22"/>
+    <circle cx="497" cy="497" r="484" fill="#d7d9dd"/>
+    <circle cx="497" cy="497" r="474" fill="#3c4653" stroke="#080c12" stroke-width="10"/>
+  </g>
+  <g id="button-face">
+    <circle cx="497" cy="497" r="464" fill="#122e60" stroke="#f0f3fa" stroke-width="9"/>
+  </g>
+  <g id="inner-bezel">
+    <circle cx="497" cy="497" r="453" fill="#0b2b62" stroke="#7f94bc" stroke-width="8"/>
+    <path d="M64 401C90 227 254 86 444 73 612 61 768 143 851 277 765 151 617 79 452 87 267 95 107 221 64 401Z" fill="#b8c8df" opacity=".65"/>
+  </g>
+  <g id="cross-symbol">
+    <path d="M227 309H412L485 407 631 309H823L580 499 693 693H510L433 591 301 693H109L389 467Z" fill="#fff" stroke="#f7fbff" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M233 311H410L486 410 634 311H813L565 499 678 683H516L437 585 299 683H119L395 467Z" fill="#fff"/>
+  </g>
+</svg>

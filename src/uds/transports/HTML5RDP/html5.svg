@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g id="shield">
+    <path fill="#e44d26" d="M48 0H976L896 912 512 1024 128 912Z"/>
+  </g>
+  <g id="shield-highlight">
+    <path fill="#f1652d" d="M512 64H880L811 856 512 941Z"/>
+  </g>
+  <g id="numeral">
+    <path fill="#ebebeb" d="M224 192H800L794 288H352L360 384H784L754 773 512 842 272 773 259 576H355L363 683 512 725 645 683 656 528H248Z"/>
+    <path fill="#fff" d="M512 192H800L794 288H512ZM512 384H784L754 773 512 842V725L645 683 656 528H512Z"/>
+  </g>
+</svg>

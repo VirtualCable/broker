@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="rim" x1="192" y1="160" x2="784" y2="880" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7bc4ff"/>
+      <stop offset=".45" stop-color="#479ee9"/>
+      <stop offset="1" stop-color="#438bcc"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="496" y1="160" x2="496" y2="896" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#69b6f3"/>
+      <stop offset=".5" stop-color="#83bdf1"/>
+      <stop offset="1" stop-color="#a1c7ed"/>
+    </linearGradient>
+    <linearGradient id="face" x1="224" y1="320" x2="672" y2="864" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b6d8f5"/>
+      <stop offset="1" stop-color="#c0d8f0"/>
+    </linearGradient>
+  </defs>
+  <g id="button-rim">
+    <path d="M928 560C928 778 746 960 512 960S96 778 96 560 278 128 512 128 928 314 928 560Z" fill="url(#rim)"/>
+    <path d="M912 560C912 768 736 944 512 944S112 768 112 560 288 144 512 144 912 318 912 560Z" fill="#b4d9f5"/>
+  </g>
+  <g id="sky-disc">
+    <path d="M896 544C896 752 728 912 512 912S128 752 128 544 296 160 512 160 896 320 896 544Z" fill="url(#sky)"/>
+  </g>
+  <g id="rim-highlight" fill="#d6eaff" opacity=".45">
+    <path d="M112 544C112 309 293 128 512 128 645 128 762 192 832 288 752 192 642 144 520 144 301 144 128 320 112 544Z"/>
+  </g>
+  <g id="summit">
+    <path d="M310 258C384 286 446 291 518 334 590 374 653 427 707 486L674 502 672 637 474 632 376 666 378 738 443 736 544 805 659 781 674 707 797 736C747 816 659 880 558 896 427 914 294 864 227 758 170 666 150 549 178 446 202 362 250 298 310 258Z" fill="url(#face)"/>
+  </g>
+</svg>

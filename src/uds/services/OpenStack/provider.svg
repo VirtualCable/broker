@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sideShade" x1="114" y1="469" x2="256" y2="469" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#74372b"/>
+      <stop offset=".3" stop-color="#a44231"/>
+      <stop offset="1" stop-color="#b73b2b"/>
+    </linearGradient>
+    <linearGradient id="topShade" x1="555" y1="85" x2="597" y2="247" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#c34b37"/>
+      <stop offset=".42" stop-color="#d34b35"/>
+      <stop offset="1" stop-color="#a72d21"/>
+    </linearGradient>
+    <linearGradient id="faceShade" x1="555" y1="213" x2="597" y2="939" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e15a43"/>
+      <stop offset=".4" stop-color="#cf4933"/>
+      <stop offset="1" stop-color="#c83b28"/>
+    </linearGradient>
+    <linearGradient id="openingShade" x1="452" y1="401" x2="747" y2="666" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset=".65" stop-color="#f7f5ee"/>
+      <stop offset="1" stop-color="#d9d4c7"/>
+    </linearGradient>
+    <linearGradient id="armShade" x1="738" y1="529" x2="1024" y2="529" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#d75039"/>
+      <stop offset=".44" stop-color="#b32e20"/>
+      <stop offset="1" stop-color="#e45139"/>
+    </linearGradient>
+    <linearGradient id="armLight" x1="828" y1="529" x2="1024" y2="529" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e65b42"/>
+      <stop offset="1" stop-color="#ef6a4e"/>
+    </linearGradient>
+    <radialGradient id="leftGlow" cx="0" cy="1" r="1">
+      <stop stop-color="#ed6347"/>
+      <stop offset="1" stop-color="#ed6347" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="recess">
+    <path d="M222 247 789 183 794 704 242 768Z" fill="#8e291e"/>
+    <path d="M742 350 1024 358V742L777 759Z" fill="#922c21"/>
+  </g>
+  <g id="block-left-side">
+    <path d="M128 119 235 230 247 981 137 879Z" fill="url(#sideShade)"/>
+    <path d="M128 119 179 102 286 213 235 230Z" fill="#b74a35"/>
+    <path d="M137 239 162 256 179 853 154 836Z" fill="#6d3026" opacity=".35"/>
+  </g>
+  <g id="block-top">
+    <path d="M128 119 870 51 1024 192 235 290Z" fill="url(#topShade)"/>
+    <path d="M128 119 870 51 905 77 171 145Z" fill="#d85a43"/>
+    <path d="M171 145 905 77 981 154 235 235Z" fill="#d34a34"/>
+    <path d="M235 235 981 154 1024 192 247 290Z" fill="#e35a43"/>
+  </g>
+  <g id="block-front">
+    <path d="M247 256 1024 171V905L247 981Z" fill="url(#faceShade)"/>
+    <path d="M247 256 1024 171V230L247 316Z" fill="#e55b43"/>
+    <path d="M247 316 1024 230V350L247 427Z" fill="#df5038"/>
+    <path d="M247 427 1024 350V393L247 469Z" fill="#c13c2b"/>
+    <path d="M247 734 1024 649V905L247 981Z" fill="url(#leftGlow)"/>
+    <path d="M247 734 1024 649V700L247 785Z" fill="#b93726"/>
+  </g>
+  <g id="block-bottom-edge">
+    <path d="M247 939 1024 862V905L247 981Z" fill="#db4a32"/>
+    <path d="M247 939 1024 862V879L247 956Z" fill="#e9563b"/>
+  </g>
+  <g id="rounded-opening">
+    <path d="M375 401 713 341Q751 337 753 375L765 623Q768 657 734 666L414 708Q393 713 393 683L378 444Q375 414 375 401Z" fill="url(#openingShade)"/>
+    <path d="M375 401 713 341Q751 337 753 375L393 427Z" fill="#fffdf5"/>
+    <path d="M393 427 427 422 431 657 414 708Q393 713 393 683Z" fill="#e9e5d9"/>
+    <path d="M427 657 742 617 753 649Q759 666 734 666L414 708Z" fill="#fffdf5"/>
+    <path d="M713 341Q751 337 753 375L765 623Q768 649 751 657L725 653 710 393Z" fill="#e6e2d5"/>
+  </g>
+  <g id="opening-right-wall">
+    <path d="M734 341 802 333Q828 333 832 367L845 619Q845 657 811 666L751 674 713 631 700 410Q695 354 734 341Z" fill="url(#armShade)"/>
+    <path d="M734 341 802 333 836 358 768 367Z" fill="#ef7054"/>
+    <path d="M768 367 836 358 845 619 789 640Z" fill="#c3412d"/>
+    <path d="M768 640 845 619 832 649Q828 666 802 666L751 674 734 649Z" fill="#e65a40"/>
+  </g>
+  <g id="opening-right-arm">
+    <path d="M828 358 1024 341V649L845 674Q811 674 811 640L802 401Q802 367 828 358Z" fill="url(#armLight)"/>
+    <path d="M828 358 1024 341V393L811 410Q802 375 828 358Z" fill="#e95b40"/>
+    <path d="M811 410 1024 393V410L811 427Z" fill="#ce432d" opacity=".65"/>
+    <path d="M845 649 1024 631V649L845 674Q823 674 811 657Z" fill="#b73325"/>
+  </g>
+  <g id="edge-highlights">
+    <path d="M247 256 256 256V930L247 939Z" fill="#ef7658" opacity=".35"/>
+    <path d="M256 256 1024 171V179L256 265Z" fill="#f27b60" opacity=".45"/>
+  </g>
+</svg>

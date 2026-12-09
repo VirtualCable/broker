@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="body-light" x1="348" y1="303" x2="618" y2="705" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#eeeeed"/>
+      <stop offset=".22" stop-color="#ffffff"/>
+      <stop offset=".7" stop-color="#fafafa"/>
+      <stop offset="1" stop-color="#e8e8e8"/>
+    </linearGradient>
+    <linearGradient id="collar-light" x1="421" y1="125" x2="463" y2="226" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e2e3e3"/>
+      <stop offset=".45" stop-color="#fafafa"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="end-shading" x1="163" y1="296" x2="291" y2="393" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a6a8a7"/>
+      <stop offset="1" stop-color="#e9e9e9" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g id="body-end">
+    <path fill="url(#end-shading)" d="M228 259C196 259 163 286 150 318 131 361 143 403 167 440L389 759 446 689 302 339Z"/>
+  </g>
+  <g id="looped-body">
+    <path fill="url(#body-light)" d="M228 259C263 251 284 274 300 313L566 158C597 199 621 245 648 287 685 347 716 405 761 461 793 500 838 530 865 571 884 600 894 630 893 660 893 681 887 701 872 718L440 946C421 956 397 958 383 949 378 944 387 933 397 929L443 908C457 867 446 822 425 784 401 742 372 706 345 669 303 613 262 558 224 499 201 462 180 423 160 385 141 348 146 308 175 282 190 269 209 261 228 259Z"/>
+  </g>
+  <g id="folded-corner">
+    <path fill="url(#collar-light)" d="M168 281C195 258 218 254 243 266 267 277 281 298 296 312L240 347C222 355 201 363 179 367 152 358 147 313 168 281Z"/>
+  </g>
+  <g id="upper-rim">
+    <path fill="url(#collar-light)" d="M198 267 564 49C590 35 616 29 638 38 660 45 678 63 689 88 690 91 689 94 685 96L296 313C278 281 256 261 228 262 217 262 206 265 198 267Z"/>
+    <path fill="#fff" opacity=".65" d="M201 265 566 49C592 35 616 32 635 40 614 37 594 44 574 56L219 271C212 271 205 272 198 275Z"/>
+  </g>
+</svg>
