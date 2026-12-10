@@ -43,7 +43,9 @@ from django.db.models import F
 from django.db.models import FloatField
 from django.db.models import IntegerField
 from django.db.models import Model
+from django.db.models import OuterRef
 from django.db.models import Q
+from django.db.models import Subquery
 from django.db.models import Value
 from django.db.models import When
 from django.db.models.functions import Coalesce
@@ -72,6 +74,7 @@ from uds.models import Service
 from uds.models import ServicePool
 from uds.models import ServicePoolGroup
 from uds.models import User
+from uds.models import UserService
 from uds.REST.model import DetailHandler
 from uds.REST.model import ModelHandler
 from uds.REST.utils import sanitize_params
@@ -140,6 +143,19 @@ class ServicePoolItem(types.rest.BaseRestItem):
 # Same label the table shows for pools without a group, so filter and order agree.
 def _pool_group_label() -> Coalesce:
     return Coalesce(F("servicesPoolGroup__name"), Value(gettext("Default")))
+
+
+# A correlated count, not an aggregate: an OR of it with plain columns stays in WHERE.
+# Aggregates there move the whole $filter to HAVING, which MariaDB rejects.
+def _pool_userservices_count(condition: Q) -> Coalesce:
+    counted = (
+        UserService.objects.filter(condition, deployed_service=OuterRef("pk"))
+        .order_by()
+        .values("deployed_service")
+        .annotate(total=Count("pk"))
+        .values("total")
+    )
+    return Coalesce(Subquery(counted, output_field=IntegerField()), 0)
 
 
 class ServicesPools(ModelHandler[ServicePoolItem]):
@@ -318,11 +334,10 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
     @typing.override
     def odata_filter(self, qs: "QuerySet[typing.Any]") -> list[typing.Any]:
         # Not model fields: alias them so $filter reaches the values the table shows.
-        # valid_count and preparing_count are the annotations get_items adds.
         if self.odata.filter:
             qs = qs.alias(
-                user_services_count=F("valid_count"),
-                user_services_in_preparation=F("preparing_count"),
+                user_services_count=_pool_userservices_count(~Q(state__in=State.INFO_STATES)),
+                user_services_in_preparation=_pool_userservices_count(Q(state=State.PREPARING)),
                 pool_group_name=_pool_group_label(),
                 parent=F("service__name"),
             )

@@ -32,10 +32,13 @@ list endpoint, so every declared field has to answer there and match what the ta
 shows.
 
 Author: Andres Schumann, aschumann at virtualcable dot es
+Author: Janier Rodríguez, jrodriguez at virtualcable dot es
 """
 
 import typing
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils.translation import gettext
 
 from uds import models
@@ -137,6 +140,15 @@ class ServicePoolFilterFieldsTest(rest.test.RESTTestCase):
         self.assertIn(busy["id"], [pool["id"] for pool in listed])
         counts = [pool["user_services_count"] for pool in listed]
         self.assertEqual(counts, sorted(counts, reverse=True))
+
+    def test_global_filter_stays_out_of_having(self) -> None:
+        # SQLite answers a $filter moved to HAVING; MariaDB rejects it with error 1054.
+        global_filter = " or ".join(f"contains({field}, 'a')" for field in DECLARED_FILTER_FIELDS)
+
+        with CaptureQueriesContext(connection) as queries:
+            self._list({"$filter": global_filter})
+
+        self.assertEqual([query["sql"] for query in queries if "HAVING" in query["sql"]], [])
 
     def test_pool_group_order_follows_the_name_the_table_shows(self) -> None:
         names = [pool["pool_group_name"] for pool in self._list({"$orderby": "pool_group_name asc"})]
