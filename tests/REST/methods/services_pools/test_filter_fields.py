@@ -52,6 +52,7 @@ COMPUTED_FILTER_FIELDS: typing.Final[tuple[str, ...]] = (
     "pool_group_name",
     "parent",
 )
+COMPUTED_SORT_FIELDS: typing.Final[tuple[str, ...]] = (*COMPUTED_FILTER_FIELDS, "usage")
 DECLARED_FILTER_FIELDS: typing.Final[list[str]] = ["name", "state", *COMPUTED_FILTER_FIELDS]
 
 
@@ -75,6 +76,8 @@ class ServicePoolFilterFieldsTest(rest.test.RESTTestCase):
                 preparing, services_fixtures.create_db_publication(preparing)
             ).set_state(State.PREPARING)
         grouped.servicesPoolGroup = services_fixtures.create_db_servicepool_group()
+        grouped.servicesPoolGroup.name = "Aardvark group"  # sorts before the "Default" label
+        grouped.servicesPoolGroup.save()
         grouped.save()
 
     def _list(self, params: dict[str, str] | None = None) -> list[dict[str, typing.Any]]:
@@ -120,8 +123,24 @@ class ServicePoolFilterFieldsTest(rest.test.RESTTestCase):
         self.assertTrue(ungrouped)
         self.assertTrue(ungrouped <= self._ids({"$filter": f"contains(pool_group_name, '{default_name}')"}))
 
+    def test_global_filter_combines_with_a_computed_order(self) -> None:
+        busy = next(pool for pool in self._list() if pool["user_services_count"] > 0)
+        needle = _quoted(str(busy["parent"]))
+        global_filter = " or ".join(f"contains({field}, '{needle}')" for field in DECLARED_FILTER_FIELDS)
+
+        listed = self._list({"$filter": global_filter, "$orderby": "user_services_count desc"})
+
+        self.assertIn(busy["id"], [pool["id"] for pool in listed])
+        counts = [pool["user_services_count"] for pool in listed]
+        self.assertEqual(counts, sorted(counts, reverse=True))
+
+    def test_pool_group_order_follows_the_name_the_table_shows(self) -> None:
+        names = [pool["pool_group_name"] for pool in self._list({"$orderby": "pool_group_name asc"})]
+
+        self.assertEqual(names, sorted(names))
+
     def test_every_computed_order_ends_on_the_pk(self) -> None:
-        for field in COMPUTED_FILTER_FIELDS:
+        for field in COMPUTED_SORT_FIELDS:
             for direction in ("asc", "desc"):
                 with self.subTest(field=field, direction=direction):
                     handler = typing.cast(typing.Any, object.__new__(ServicesPools))
@@ -131,7 +150,9 @@ class ServicePoolFilterFieldsTest(rest.test.RESTTestCase):
 
                     self.assertEqual(typing.cast(typing.Any, ordered).query.order_by[-1], "pk")
 
-    def test_pages_of_a_computed_order_neither_repeat_nor_skip_pools(self) -> None:
+    def test_pages_of_a_computed_order_cover_every_pool_once(self) -> None:
+        # Sanity check only: SQLite keeps ties in insertion order, so the pk tiebreak
+        # is asserted in test_every_computed_order_ends_on_the_pk.
         order = {"$orderby": "user_services_count desc"}
         everything = [pool["id"] for pool in self._list(order)]
 

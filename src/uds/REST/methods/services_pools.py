@@ -137,6 +137,11 @@ class ServicePoolItem(types.rest.BaseRestItem):
     usage: str | types.rest.NotRequired = types.rest.NotRequired.field()
 
 
+# Same label the table shows for pools without a group, so filter and order agree.
+def _pool_group_label() -> Coalesce:
+    return Coalesce(F("servicesPoolGroup__name"), Value(gettext("Default")))
+
+
 class ServicesPools(ModelHandler[ServicePoolItem]):
     """
     Handles Services Pools REST requests
@@ -314,14 +319,14 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
     def odata_filter(self, qs: "QuerySet[typing.Any]") -> list[typing.Any]:
         # Not model fields: alias them so $filter reaches the values the table shows.
         # valid_count and preparing_count are the annotations get_items adds.
-        return super().odata_filter(
-            qs.alias(
+        if self.odata.filter:
+            qs = qs.alias(
                 user_services_count=F("valid_count"),
                 user_services_in_preparation=F("preparing_count"),
-                pool_group_name=Coalesce(F("servicesPoolGroup__name"), Value(gettext("Default"))),
+                pool_group_name=_pool_group_label(),
                 parent=F("service__name"),
             )
-        )
+        return super().odata_filter(qs)
 
     @typing.override
     def apply_sort(self, qs: "QuerySet[typing.Any]") -> "list[typing.Any] | QuerySet[typing.Any]":
@@ -343,8 +348,8 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
             return qs.order_by(order_by_field, "pk")
         if field_info := self.get_sort_field_info("pool_group_name"):
             _, is_descending = field_info
-            order_by_field = "-servicesPoolGroup__name" if is_descending else "servicesPoolGroup__name"
-            return qs.order_by(order_by_field, "pk")
+            group_label = _pool_group_label()
+            return qs.order_by(group_label.desc() if is_descending else group_label.asc(), "pk")
         if field_info := self.get_sort_field_info("parent"):
             _, is_descending = field_info
             order_by_field = "-service__name" if is_descending else "service__name"

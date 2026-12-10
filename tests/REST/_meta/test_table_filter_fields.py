@@ -33,6 +33,7 @@ and relation columns are not database fields, so that fallback raises
 ``FieldError``, the list endpoint answers ``400`` and the table renders empty.
 
 Author: Janier Rodríguez, jrodriguez at virtualcable dot es
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import collections.abc
