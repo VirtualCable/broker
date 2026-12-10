@@ -38,8 +38,9 @@ from tests.services.openshift import fixtures
 from tests.utils.test import UDSTransactionTestCase
 from uds.core.types.services import Operation
 from uds.core.types.states import TaskState
-from uds.services.OpenShift.deployment_fixed import MAX_REFUSED_STARTS, OpenshiftUserServiceFixed
+from uds.services.OpenShift.deployment_fixed import OpenshiftUserServiceFixed
 from uds.services.OpenShift.openshift import exceptions as opensh_exceptions
+from uds.services.OpenShift.openshift.consts import MAX_REFUSED_STARTS
 from uds.services.OpenShift.openshift import types as opensh_types
 
 

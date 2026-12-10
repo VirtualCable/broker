@@ -36,6 +36,8 @@ import typing
 
 from uds.core import consts
 
+from . import types
+
 # OAuth tokens issued by Openshift last much longer (24h by default), but we prefer to
 # renew ours often enough to not have to care about the cluster's configured lifetime
 TOKEN_VALIDITY: typing.Final[datetime.timedelta] = datetime.timedelta(minutes=30)
@@ -49,3 +51,14 @@ CACHE_DURATION_LONG: typing.Final[int] = consts.cache.EXTREME_CACHE_TIMEOUT
 MAX_ITEMS_PER_REQUEST: typing.Final[int] = 25  # Max instances per request
 # Total attempts at a write that the API refuses because the VM changed since it was read
 MAX_UPDATE_ATTEMPTS: typing.Final[int] = 3
+
+# KubeVirt states that do not clear by themselves, so a start fails on them. Image pulls, crash loops and
+# unschedulable VMs can clear while waiting, so they are waited for within the check limit
+START_FAILURE_STATES: typing.Final[frozenset[types.State]] = frozenset(
+    {
+        types.State.ERROR_PVC_NOT_FOUND,
+        types.State.DATA_VOLUME_ERROR,
+    }
+)
+# Checks in a row that a start may be refused while the VM stays off: about two minutes at the checker interval
+MAX_REFUSED_STARTS: typing.Final[int] = 30

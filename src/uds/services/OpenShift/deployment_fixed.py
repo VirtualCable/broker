@@ -38,6 +38,7 @@ from uds.core import types
 from uds.core.services.generics.fixed.userservice import FixedUserService
 from uds.core.util import autoserializable
 
+from .openshift import consts as opensh_consts
 from .openshift import exceptions as opensh_exceptions
 from .openshift import types as opensh_types
 
@@ -47,16 +48,6 @@ if typing.TYPE_CHECKING:
 
 logger: logging.Logger = logging.getLogger(__name__)
 
-# KubeVirt states that do not clear by themselves, so a start fails on them. Image pulls, crash loops and
-# unschedulable VMs can clear while waiting, so they are waited for within the check limit
-_START_FAILURE_STATES: typing.Final[frozenset[opensh_types.State]] = frozenset(
-    {
-        opensh_types.State.ERROR_PVC_NOT_FOUND,
-        opensh_types.State.DATA_VOLUME_ERROR,
-    }
-)
-# Checks in a row that a start may be refused while the VM stays off: about two minutes at the checker interval
-MAX_REFUSED_STARTS: typing.Final[int] = 30
 
 
 class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializable):
@@ -178,15 +169,15 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
         # A VM already set to Always is starting, even while its status lags: nothing is sent to it
         if vm.run_strategy == "Always" or self._start_if_off(vm):
             self._clear_refused_starts()
-        elif self._record_refused_start() >= MAX_REFUSED_STARTS:
+        elif self._record_refused_start() >= opensh_consts.MAX_REFUSED_STARTS:
             # The refused start may have landed while its answer was lost. The status lags the runStrategy,
             # so a VM still shown as stopped with runStrategy Always is starting, not refusing
             vm = self._vm()
             if vm.status.is_off() and vm.run_strategy != "Always":
-                return self.error(f"VM {self._name} refused to start {MAX_REFUSED_STARTS} times in a row")
+                return self.error(f"VM {self._name} refused to start {opensh_consts.MAX_REFUSED_STARTS} times in a row")
             # Starting, running or still stopping is no refusal: the run starts again
             self._clear_refused_starts()
-        return self._check_status(vm, opensh_types.State.RUNNING, failures=_START_FAILURE_STATES)
+        return self._check_status(vm, opensh_types.State.RUNNING, failures=opensh_consts.START_FAILURE_STATES)
 
     @typing.override
     def op_stop_checker(self) -> types.states.TaskState:
