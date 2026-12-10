@@ -88,6 +88,20 @@ class DashboardTest(rest.test.RESTTestCase):
             self.assertIn(widget, data)
         self.assertIsInstance(data["kpis"], dict)
 
+    def test_sections_are_cached_with_random_timeouts_between_five_and_fifteen_minutes(self) -> None:
+        with mock.patch.object(dashboard.cache, "put", wraps=dashboard.cache.put) as put:
+            self._data("?days=48&flush=1")
+        timeouts = [call.args[2] for call in put.call_args_list]
+        self.assertGreater(len(timeouts), 1)
+        self.assertTrue(all(5 * 60 <= timeout <= 15 * 60 for timeout in timeouts))
+        self.assertGreater(len(set(timeouts)), 1)
+
+    def test_cache_timeout_draws_vary_inside_the_range(self) -> None:
+        timeouts = {dashboard._cache_timeout() for _ in range(500)}
+        self.assertGreaterEqual(min(timeouts), 5 * 60)
+        self.assertLessEqual(max(timeouts), 15 * 60)
+        self.assertGreater(len(timeouts), 1)
+
     def test_days_is_clamped_to_the_sane_range(self) -> None:
         self.assertEqual(self._data("?days=99999&flush=1")["days"], 365)
         self.assertEqual(self._data("?days=0&flush=1")["days"], 1)
