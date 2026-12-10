@@ -1585,6 +1585,13 @@ class TestOpenshiftUnknownStateLog(UDSTransactionTestCase):
                     openshift_types.State.from_string(text)
                 self.assertEqual(logs.output, [self.GENERIC])
 
+    def test_a_word_of_the_maximum_length_is_named_and_a_longer_one_is_not(self) -> None:
+        for text, expected in (("A" * 32, f"{self.GENERIC}: {'A' * 32}"), ("A" * 33, self.GENERIC)):
+            with self.subTest(length=len(text)):
+                with self.assertLogs(self.LOGGER, level="WARNING") as logs:
+                    openshift_types.State.from_string(text)
+                self.assertEqual(logs.output, [expected])
+
     def test_a_value_that_is_not_text_is_logged_without_a_value(self) -> None:
         for value in (5, ["Hibernating"]):
             with self.subTest(value=value):

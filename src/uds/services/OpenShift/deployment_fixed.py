@@ -209,7 +209,10 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
             self._forget_released_vm()
             return types.states.TaskState.FINISHED
         if self._is_held_for_removal():
-            return self._check_stop_before_release()
+            state = self._check_stop_before_release()
+            if state == types.states.TaskState.FINISHED:
+                self._mark_stopped_before_release()
+            return state
         return self._check_stop(self._vm())
 
     def _check_stop(self, vm: opensh_types.VM) -> types.states.TaskState:
@@ -288,20 +291,14 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
             data.delete("refused_stops")
 
     @typing.override
-    def destroy(self) -> types.states.TaskState:
-        # A removal begins again from its first operation, also when a cancel repeats it. A flag left by a stop
-        # that did not finish would release the VM while it still runs
-        self._clear_stop_before_release()
-        return super().destroy()
-
-    @typing.override
     def op_delete(self) -> None:
         """
         Releases the VM. With on_logout set to stop, a running VM is stopped before it is released: the stop
         is queued in front of this operation, so the VM stays assigned to this assignment while it stops. The
         release goes on once the VM is off, or once the stop gives up.
         """
-        if not self._stop_before_release_queued():
+        # Only a stop that ended counts: a cancel that repeats the removal while its stop runs queues it again
+        if not self._stopped_before_release():
             self._queue_stop_before_release()
         # The stop is queued in front of this operation, which runs again once the stop is over
         if self._current_op() != types.services.Operation.DELETE:
@@ -318,11 +315,12 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
             # Unread, the VM may be running: the stop checker reads it again and releases it when that cannot be done
             logger.warning("Could not read VM %s before releasing it (%s)", self._name, e)
             self._queue[0:0] = [types.services.Operation.NOP, types.services.Operation.SHUTDOWN]
-        if self._current_op() != types.services.Operation.DELETE:
-            with self.storage.as_dict() as data:
-                data["stop_before_release"] = True
 
-    def _stop_before_release_queued(self) -> bool:
+    def _mark_stopped_before_release(self) -> None:
+        with self.storage.as_dict() as data:
+            data["stop_before_release"] = True
+
+    def _stopped_before_release(self) -> bool:
         with self.storage.as_dict() as data:
             return bool(data.get("stop_before_release", False))
 

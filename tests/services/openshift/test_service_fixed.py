@@ -265,6 +265,11 @@ class TestOpenshiftServiceFixed(UDSTransactionTestCase):
             openshift_types.State.ERR_IMAGE_PULL,
             openshift_types.State.CRASH_LOOP_BACK_OFF,
             openshift_types.State.UNKNOWN,
+            openshift_types.State.FAILED,
+            openshift_types.State.ERROR,
+            openshift_types.State.DATA_VOLUME_ERROR,
+            openshift_types.State.ERROR_PVC_NOT_FOUND,
+            openshift_types.State.ERROR_UNSCHEDULABLE,
         )
         vms = []
         for i, status in enumerate((*offered_states, *left_out_states)):
