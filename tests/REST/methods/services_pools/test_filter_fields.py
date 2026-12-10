@@ -79,6 +79,10 @@ class ServicePoolFilterFieldsTest(rest.test.RESTTestCase):
         grouped.servicesPoolGroup.name = "Aardvark group"  # sorts before the "Default" label
         grouped.servicesPoolGroup.save()
         grouped.save()
+        preparing.servicesPoolGroup = services_fixtures.create_db_servicepool_group()
+        preparing.servicesPoolGroup.name = "Zebra group"  # sorts after it: NULLS LAST engines need this too
+        preparing.servicesPoolGroup.save()
+        preparing.save()
 
     def _list(self, params: dict[str, str] | None = None) -> list[dict[str, typing.Any]]:
         response = self.client.rest_get("servicespools", params or {})
