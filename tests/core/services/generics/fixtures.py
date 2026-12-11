@@ -106,7 +106,6 @@ class FixedTestingService(fixed_service.FixedService):
     snapshot_type = fixed_service.FixedService.snapshot_type
     machines = fixed_service.FixedService.machines
     randomize = fixed_service.FixedService.randomize
-    maintain_on_error = fixed_service.FixedService.maintain_on_error
 
     user_service_type = FixedTestingUserService
     first_process_called = False

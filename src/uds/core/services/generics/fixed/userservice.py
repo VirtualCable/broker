@@ -92,9 +92,12 @@ class FixedUserService(services.UserService, autoserializable.AutoSerializable, 
         types.services.Operation.START,
         types.services.Operation.FINISH,
     ]
+    # Recover the snapshot BEFORE returning the machine to the pool (DELETE), so it is
+    # never assignable while still dirty. If DELETE fails, the machine stays out of the
+    # pool and an administrator must add it back manually.
     _destroy_queue: typing.ClassVar[list[types.services.Operation]] = [
-        types.services.Operation.DELETE,
         types.services.Operation.SNAPSHOT_RECOVER,
+        types.services.Operation.DELETE,
         types.services.Operation.FINISH,
     ]
     _assign_queue: typing.ClassVar[list[types.services.Operation]] = [
@@ -154,31 +157,33 @@ class FixedUserService(services.UserService, autoserializable.AutoSerializable, 
         """
         Internal method to set object as error state
 
+        Fixed machines are never "maintained on error": on error the machine is marked
+        as errored and NOT returned to the pool while dirty. Cleanup order is recover
+        snapshot first, then return to the pool; if the recovery fails, the machine is
+        kept out of the pool and an administrator must add it back manually.
+
         Returns:
             State.ERROR, so we can do "return self.error(reason)".
-
-            Exception: if "maintain on error" is enabled, the machine exists (_vmid) and it is
-            assigned to an user, the error is only logged and State.FINISHED is returned, so
-            the machine stays anchored to the user and "usable". Platform errors (i.e. a
-            hypervisor connection lost) must not take away an irreplaceable user machine:
-            the problem is expected to be solved outside UDS. This is an administrator decision.
         """
         reason = str(reason)
         logger.debug("Setting error state, reason: %s (%s)", reason, self._queue, stack_info=True, stacklevel=3)
         self.do_log(types.log.LogLevel.ERROR, reason)
 
         if self._vmid:
-            if self.service().should_maintain_on_error() and self.is_assigned_to_user():
-                logger.debug("Keep on error is enabled and machine is assigned to an user, keeping it")
-                self._queue = [types.services.Operation.FINISH]
-                return types.states.TaskState.FINISHED
-
+            recovered = True
             try:
-                self.service().remove_and_free(self._vmid)
                 self.service().snapshot_recovery(userservice_instance=self)
-                self._vmid = ""
             except Exception:
-                logger.exception("Exception removing machine")
+                logger.exception("Exception recovering machine snapshot")
+                recovered = False
+            if recovered:
+                # Only return the machine to the pool once it is recovered. On failure,
+                # it stays out of the pool: an administrator must add it back manually.
+                try:
+                    self.service().remove_and_free(self._vmid)
+                    self._vmid = ""
+                except Exception:
+                    logger.exception("Exception removing machine")
 
         self._queue = [types.services.Operation.ERROR]
         self._reason = reason

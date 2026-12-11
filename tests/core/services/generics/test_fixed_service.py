@@ -133,20 +133,22 @@ EXPECTED_DEPLOY_ITERATIONS_INFO: typing.Final[list[FixedServiceIterationInfo]] =
 ]
 
 EXPECTED_REMOVAL_ITERATIONS_INFO: typing.Final[list[FixedServiceIterationInfo]] = [
+    # Snapshot is recovered BEFORE returning the machine to the pool (DELETE),
+    # so the machine is never assignable while still dirty
     FixedServiceIterationInfo(
         queue=[
+            types.services.Operation.SNAPSHOT_RECOVER,
             types.services.Operation.DELETE,
-            types.services.Operation.SNAPSHOT_RECOVER,
-            types.services.Operation.FINISH,
-        ],
-        service_calls=[mock.call.remove_and_free_machine("assigned")],
-    ),
-    FixedServiceIterationInfo(
-        queue=[
-            types.services.Operation.SNAPSHOT_RECOVER,
             types.services.Operation.FINISH,
         ],
         service_calls=[mock.call.snapshot_recovery(mock.ANY)],
+    ),
+    FixedServiceIterationInfo(
+        queue=[
+            types.services.Operation.DELETE,
+            types.services.Operation.FINISH,
+        ],
+        service_calls=[mock.call.remove_and_free_machine("assigned")],
     ),
     FixedServiceIterationInfo(
         queue=[
@@ -273,29 +275,25 @@ class FixedServiceTest(UDSTestCase):
             else:
                 self.assertEqual(machines_list, service.machines.value)
 
-    def test_service_keep_on_error(self) -> None:
-        for maintain_on_error in (True, False):
-            _prov, service, userservice = self.create_elements()
-            service.machines.value = [f"machine{i}" for i in range(10)]
-            service.maintain_on_error.value = maintain_on_error
-            self.deploy_service(service, userservice)
-            self.assertEqual(userservice.check_state(), types.states.TaskState.FINISHED)
-
-            # Now, ensure that we will raise an exception, overriding is_ready of service
-            service.is_ready = mock.MagicMock(side_effect=Exception("Error"))
-            # Maintained on error only anchors machines assigned to an user
-            with mock.patch.object(userservice, "is_assigned_to_user", return_value=True):
-                if maintain_on_error is False:
-                    self.assertEqual(userservice.set_ready(), types.states.TaskState.ERROR)
-                else:
-                    self.assertEqual(userservice.set_ready(), types.states.TaskState.FINISHED)
-                    service.mock.remove_and_free_machine.assert_not_called()
-
-    def test_userservice_maintain_on_error_no_created(self) -> None:
+    def test_service_error_on_set_ready(self) -> None:
+        # Fixed machines are never "maintained on error": on error they are marked
+        # as errored, recovered and returned to the pool only if recovery succeeded
         _prov, service, userservice = self.create_elements()
-        service.maintain_on_error.value = True
-        self.assertFalse(service.allows_errored_userservice_cleanup())
-        self.assertTrue(service.should_maintain_on_error())
+        service.machines.value = [f"machine{i}" for i in range(10)]
+        self.deploy_service(service, userservice)
+        self.assertEqual(userservice.check_state(), types.states.TaskState.FINISHED)
+
+        # Now, ensure that we will raise an exception, overriding is_ready of service
+        service.mock.reset_mock()  # Class-level mock shared between tests
+        service.is_ready = mock.MagicMock(side_effect=Exception("Error"))
+        self.assertEqual(userservice.set_ready(), types.states.TaskState.ERROR)
+        self.assertEqual(userservice.error_reason(), "Error on set_ready: Error")
+        service.mock.snapshot_recovery.assert_called_once()
+        service.mock.remove_and_free_machine.assert_called_once()
+
+    def test_userservice_error_no_vmid(self) -> None:
+        _prov, service, userservice = self.create_elements()
+        service.mock.reset_mock()  # Class-level mock shared between tests
 
         # Force failure
         # patch userservice op_start_checker to raise an exception
@@ -304,77 +302,82 @@ class FixedServiceTest(UDSTestCase):
             userservice._vmid = ""
             self.assertEqual(userservice.check_state(), types.states.TaskState.ERROR)
             self.assertEqual(userservice.error_reason(), "Error")
+        service.mock.remove_and_free_machine.assert_not_called()
+        service.mock.snapshot_recovery.assert_not_called()
 
-    def test_userservice_maintain_on_error_created(self) -> None:
+    def test_userservice_error_recovers_then_frees(self) -> None:
+        # On error, the snapshot is recovered BEFORE returning the machine to the pool,
+        # so it is never assignable while still dirty
         _prov, service, userservice = self.create_elements()
-        service.maintain_on_error.value = True
-        self.assertFalse(service.allows_errored_userservice_cleanup())
-        self.assertTrue(service.should_maintain_on_error())
 
-        # Force failure
-        # patch userservice op_start_checker to raise an exception, but with a vmid
-        # Assigned to an user and maintained on error: finished, machine kept anchored to the user
+        calls: list[str] = []
+
+        def _recover(**kwargs: typing.Any) -> None:
+            calls.append("recover")
+
+        def _free(vmid: str) -> None:
+            calls.append("free")
+
         with (
             mock.patch.object(userservice, "op_start_checker", side_effect=Exception("Error")),
-            mock.patch.object(userservice, "is_assigned_to_user", return_value=True),
+            mock.patch.object(service, "snapshot_recovery", side_effect=_recover),
+            mock.patch.object(service, "remove_and_free", side_effect=_free),
         ):
             userservice._queue = [types.services.Operation.START]
             userservice._vmid = "vmid"
-            self.assertEqual(userservice.check_state(), types.states.TaskState.FINISHED)
-            self.assertEqual(userservice._queue, [types.services.Operation.FINISH])
-            self.assertEqual(userservice._vmid, "vmid")
-            service.mock.remove_and_free_machine.assert_not_called()
-            service.mock.snapshot_recovery.assert_not_called()
-            # A later check must not "unanchor" the machine: still finished
-            self.assertEqual(userservice.check_state(), types.states.TaskState.FINISHED)
-
-    def test_userservice_maintain_on_error_not_assigned_is_error(self) -> None:
-        # Not assigned to an user (i.e. cache or no db object): machine is freed and ERROR returned
-        _prov, service, userservice = self.create_elements()
-        service.maintain_on_error.value = True
-
-        with mock.patch.object(userservice, "op_start_checker", side_effect=Exception("Error")):
-            userservice._queue = [types.services.Operation.START]
-            userservice._vmid = "vmid"
-            # Fixture db_obj() returns None, so is_assigned_to_user() is False
             self.assertEqual(userservice.check_state(), types.states.TaskState.ERROR)
             self.assertEqual(userservice._queue, [types.services.Operation.ERROR])
             self.assertEqual(userservice.error_reason(), "Error")
-            service.mock.remove_and_free_machine.assert_called_once_with("vmid")
-            service.mock.snapshot_recovery.assert_called_once()
+            self.assertEqual(calls, ["recover", "free"])
             self.assertEqual(userservice._vmid, "")
 
-    def test_userservice_maintain_on_error_while_destroying_is_anchored(self) -> None:
-        # Even during an intentional removal, if the machine is maintained on error and
-        # assigned to an user, the error is only logged and the machine stays anchored
+    def test_userservice_error_recovery_failure_keeps_machine_out_of_pool(self) -> None:
+        # If the snapshot recovery fails, the machine is NOT returned to the pool:
+        # it stays assigned (out of circulation) and an admin must add it back manually
         _prov, service, userservice = self.create_elements()
-        service.maintain_on_error.value = True
-
-        userservice._vmid = "vmid"
-        with (
-            mock.patch.object(userservice, "is_assigned_to_user", return_value=True),
-            mock.patch.object(service, "remove_and_free", side_effect=Exception("Error")),
-        ):
-            # destroy() executes DELETE, that will raise: error is logged, machine kept
-            self.assertEqual(userservice.destroy(), types.states.TaskState.FINISHED)
-            self.assertEqual(userservice._queue, [types.services.Operation.FINISH])
-            self.assertEqual(userservice._vmid, "vmid")
-
-    def test_userservice_maintain_on_error_no_vmid_is_error(self) -> None:
-        # Even if assigned and maintained on error, without a machine there is nothing to keep
-        _prov, service, userservice = self.create_elements()
-        service.maintain_on_error.value = True
+        service.mock.reset_mock()  # Class-level mock shared between tests
 
         with (
             mock.patch.object(userservice, "op_start_checker", side_effect=Exception("Error")),
-            mock.patch.object(userservice, "is_assigned_to_user", return_value=True) as assigned,
+            mock.patch.object(service, "snapshot_recovery", side_effect=Exception("RecoverError")),
         ):
             userservice._queue = [types.services.Operation.START]
-            userservice._vmid = ""
+            userservice._vmid = "vmid"
             self.assertEqual(userservice.check_state(), types.states.TaskState.ERROR)
             self.assertEqual(userservice.error_reason(), "Error")
-            assigned.assert_not_called()  # No machine, no need to check assignment
-        service.mock.remove_and_free_machine.assert_not_called()
+            service.mock.remove_and_free_machine.assert_not_called()
+            self.assertEqual(userservice._vmid, "vmid")
+
+    def test_userservice_error_free_failure_is_error(self) -> None:
+        # If returning the machine to the pool fails, ERROR is returned and the
+        # machine stays out of the pool (admin must add it back manually)
+        _prov, service, userservice = self.create_elements()
+        service.mock.reset_mock()  # Class-level mock shared between tests
+
+        with (
+            mock.patch.object(userservice, "op_start_checker", side_effect=Exception("Error")),
+            mock.patch.object(service, "remove_and_free", side_effect=Exception("FreeError")),
+        ):
+            userservice._queue = [types.services.Operation.START]
+            userservice._vmid = "vmid"
+            self.assertEqual(userservice.check_state(), types.states.TaskState.ERROR)
+            self.assertEqual(userservice.error_reason(), "Error")
+            service.mock.snapshot_recovery.assert_called_once()
+
+    def test_userservice_destroy_delete_failure_is_error(self) -> None:
+        # During an intentional removal, if returning the machine to the pool fails,
+        # ERROR is returned: the machine is recovered but stays out of the pool
+        _prov, service, userservice = self.create_elements()
+        service.mock.reset_mock()  # Class-level mock shared between tests
+
+        userservice._vmid = "vmid"
+        with mock.patch.object(service, "remove_and_free", side_effect=Exception("Error")):
+            # destroy() runs SNAPSHOT_RECOVER first (RUNNING), then the checker
+            # advances to DELETE, that will raise: ERROR, machine out of the pool
+            self.assertEqual(userservice.destroy(), types.states.TaskState.RUNNING)
+            self.assertEqual(userservice.check_state(), types.states.TaskState.ERROR)
+            self.assertEqual(userservice._queue, [types.services.Operation.ERROR])
+            service.mock.snapshot_recovery.assert_called()
 
     def test_userservice_max_retries_executor(self) -> None:
         _prov, _service, userservice = self.create_elements()

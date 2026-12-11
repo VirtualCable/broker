@@ -92,8 +92,6 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
     machines = FixedService.machines
     randomize = FixedService.randomize
 
-    maintain_on_error = FixedService.maintain_on_error
-
     prov_uuid = gui.HiddenField()
 
     @property
@@ -162,7 +160,9 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
                     if checking_vmid not in assigned:  # Not already assigned
                         try:
                             # Invoke to check it exists, do not need to store the result
-                            self.api.get_vm_info(checking_vmid)  # Will raise OpenshiftDoesNotExists if not found
+                            self.api.get_vm_info(
+                                checking_vmid
+                            )  # Will raise OpenshiftDoesNotExists if not found
                             found_vmid = checking_vmid
                             break
                         except Exception:  # Notifies on log, but skipt it
@@ -181,7 +181,9 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
             raise exceptions.services.generics.FatalError("No machine available for assignment")
 
         if not found_vmid:
-            raise exceptions.services.generics.FatalError("All machines from the assignables list are already assigned")
+            raise exceptions.services.generics.FatalError(
+                "All machines from the assignables list are already assigned"
+            )
 
         return found_vmid
 

@@ -97,8 +97,6 @@ class ProxmoxServiceFixed(FixedService):  # pylint: disable=too-many-public-meth
     machines = FixedService.machines
     use_snapshots = FixedService.use_snapshots
 
-    maintain_on_error = FixedService.maintain_on_error
-
     # Uses default FixedService.initialize
 
     @typing.override
@@ -114,7 +112,8 @@ class ProxmoxServiceFixed(FixedService):  # pylint: disable=too-many-public-meth
         self.pool.set_cb_ticket("prov_uuid", self.provider().get_uuid())
 
         self.pool.set_choices(
-            [gui.choice_item("", _("None"))] + [gui.choice_item(p.id, p.id) for p in self.provider().api.list_pools()]
+            [gui.choice_item("", _("None"))]
+            + [gui.choice_item(p.id, p.id) for p in self.provider().api.list_pools()]
         )
 
     @typing.override
@@ -141,7 +140,9 @@ class ProxmoxServiceFixed(FixedService):  # pylint: disable=too-many-public-meth
         # Only machines that already exists on proxmox and are not already assigned
         vms: dict[int, str] = {}
 
-        for member in self.provider().api.get_pool_info(self.pool.value.strip(), retrieve_vm_names=True).members:
+        for member in (
+            self.provider().api.get_pool_info(self.pool.value.strip(), retrieve_vm_names=True).members
+        ):
             vms[member.vmid] = member.vmname
 
         with self._assigned_access() as assigned_vms:
@@ -191,7 +192,9 @@ class ProxmoxServiceFixed(FixedService):  # pylint: disable=too-many-public-meth
                 # try to revert to snapshot
                 snapshot = self.provider().api.get_current_vm_snapshot(vmid)
                 if snapshot:
-                    userservice_instance._store_task(self.provider().api.restore_snapshot(vmid, name=snapshot.name))
+                    userservice_instance._store_task(
+                        self.provider().api.restore_snapshot(vmid, name=snapshot.name)
+                    )
             except Exception as e:
                 self.do_log(types.log.LogLevel.WARNING, f"Could not restore SNAPSHOT for this VM. ({e})")
 
@@ -222,7 +225,9 @@ class ProxmoxServiceFixed(FixedService):  # pylint: disable=too-many-public-meth
             raise exceptions.services.generics.FatalError("No machine available for assignment")
 
         if not found_vmid:
-            raise exceptions.services.generics.FatalError("All machines from the assignables list are already assigned")
+            raise exceptions.services.generics.FatalError(
+                "All machines from the assignables list are already assigned"
+            )
 
         return found_vmid
 

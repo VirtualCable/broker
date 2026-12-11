@@ -102,8 +102,6 @@ class OpenStackServiceFixed(FixedService):  # pylint: disable=too-many-public-me
     machines = FixedService.machines
     randomize = FixedService.randomize
 
-    maintain_on_error = FixedService.maintain_on_error
-
     _api: "client.OpenStackClient | None" = None
 
     @property
@@ -158,7 +156,9 @@ class OpenStackServiceFixed(FixedService):  # pylint: disable=too-many-public-me
     @typing.override
     def enumerate_assignables(self) -> collections.abc.Iterable[types.ui.ChoiceItem]:
         # Obtain machines names and ids for asignables
-        servers = {server.id: server.name for server in self.api.list_servers() if not server.name.startswith("UDS-")}
+        servers = {
+            server.id: server.name for server in self.api.list_servers() if not server.name.startswith("UDS-")
+        }
 
         with self._assigned_access() as assigned_servers:
             return [
@@ -197,7 +197,9 @@ class OpenStackServiceFixed(FixedService):  # pylint: disable=too-many-public-me
             raise exceptions.services.generics.FatalError("No machine available for assignment")
 
         if not found_vmid:
-            raise exceptions.services.generics.FatalError("All machines from the assignables list are already assigned")
+            raise exceptions.services.generics.FatalError(
+                "All machines from the assignables list are already assigned"
+            )
 
         return found_vmid
 

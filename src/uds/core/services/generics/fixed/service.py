@@ -43,7 +43,6 @@ from uds.core import exceptions
 from uds.core import services
 from uds.core import types
 from uds.core.ui import gui
-from uds.core.util import fields
 
 # Not imported at runtime, just for type checking
 if typing.TYPE_CHECKING:
@@ -117,10 +116,6 @@ class FixedService(services.Service, abc.ABC):  # pylint: disable=too-many-publi
         order=100,
         default=True,
         tooltip=_("If active, UDS will assign machines in a random way, instead of linear"),
-        tab=types.ui.Tab.ADVANCED,
-    )
-    maintain_on_error = fields.maintain_on_error_field(
-        order=103,
         tab=types.ui.Tab.ADVANCED,
     )
     use_snapshots = gui.CheckBoxField(
@@ -298,19 +293,6 @@ class FixedService(services.Service, abc.ABC):  # pylint: disable=too-many-publi
             return random.sample(machines.as_list(), len(machines.as_list()))
 
         return machines.as_list()
-
-    @typing.override
-    def allows_errored_userservice_cleanup(self) -> bool:
-        """
-        Returns if this service can clean errored services. This is used to check if a service can be cleaned
-        from the stuck cleaner job, for example.
-        """
-        return not self.should_maintain_on_error()
-
-    def should_maintain_on_error(self) -> bool:
-        if self.has_field("maintain_on_error"):  # If has been defined on own class...
-            return self.maintain_on_error.value
-        return False
 
     @typing.override
     def get_token(self) -> str | None:
