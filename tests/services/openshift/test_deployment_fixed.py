@@ -746,3 +746,121 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
             self.assertEqual(userservice.op_start_checker(), TaskState.RUNNING)
         with userservice.storage.as_dict() as data:
             self.assertEqual(data.get("refused_starts", 0), 0)
+
+    def _logout_fixture(
+        self, status: opensh_types.State, on_logout: str, stop_answers: bool = True
+    ) -> tuple[OpenshiftUserServiceFixed, list[str], dict[str, typing.Any]]:
+        userservice = self._create_userservice_fixed()
+        service = userservice.service()
+        service.on_logout.value = on_logout
+        api = service.provider().api
+        events: list[str] = []
+        vm: dict[str, typing.Any] = {"status": status, "run_strategy": "Always"}
+        listed = mock.Mock(uid="uid-fixed")
+        listed.name = "fixed-vm"
+
+        def get_vm_info(name: str) -> mock.Mock:
+            return mock.Mock(
+                uid="uid-fixed",
+                status=vm["status"],
+                run_strategy=vm["run_strategy"],
+                has_instance=True,
+                is_running=lambda: vm["status"] == opensh_types.State.RUNNING,
+            )
+
+        def stop_vm(name: str, uid: str | None = None) -> bool:
+            events.append("stop")
+            if stop_answers:
+                vm["run_strategy"] = "Halted"
+            return stop_answers
+
+        def remove_and_free(vmid: str) -> TaskState:
+            events.append("release" if vmid == "uid-fixed" else f"release {vmid!r}")
+            return TaskState.FINISHED
+
+        for target, name, fake in (
+            (api, "list_vms", lambda: [listed]),
+            (api, "get_vm_info", get_vm_info),
+            (api, "stop_vm", stop_vm),
+            (service, "remove_and_free", remove_and_free),
+        ):
+            patcher = mock.patch.object(target, name, side_effect=fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for owner in (service, userservice):  # logs go to the database, which these tests do not use
+            log_patcher = mock.patch.object(owner, "do_log")
+            log_patcher.start()
+            self.addCleanup(log_patcher.stop)
+        return userservice, events, vm
+
+    def test_destroy_stops_a_running_vm_before_releasing_it(self) -> None:
+        userservice, events, vm = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        self.assertEqual(events, [])
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events, ["stop"])
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events, ["stop"])
+        vm["status"] = opensh_types.State.STOPPED
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events, ["stop", "release"])
+        state = TaskState.RUNNING
+        for _ in range(5):
+            state = userservice.check_state()
+            if state == TaskState.FINISHED:
+                break
+        self.assertEqual(state, TaskState.FINISHED)
+        self.assertEqual(events, ["stop", "release"])
+
+    def test_destroy_keeps_the_vm_while_its_stop_is_not_confirmed(self) -> None:
+        userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop", stop_answers=False)
+        states: list[TaskState] = []
+        with mock.patch.object(userservice, "max_state_checks", 3):
+            self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+            for _ in range(10):
+                states.append(userservice.check_state())
+                if states[-1] == TaskState.ERROR:
+                    break
+                self.assertNotIn("release", events)
+        self.assertEqual(states[-1], TaskState.ERROR)
+        self.assertEqual(events, ["stop", "release"])
+
+    def test_destroy_releases_the_vm_at_once_when_it_is_off_or_not_stopped_on_logout(self) -> None:
+        for status, on_logout in ((opensh_types.State.STOPPED, "stop"), (opensh_types.State.RUNNING, "no")):
+            with self.subTest(status=status, on_logout=on_logout):
+                userservice, events, _ = self._logout_fixture(status, on_logout)
+                self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+                self.assertEqual(events, ["release"])
+
+    def test_destroy_releases_the_vm_when_it_cannot_be_read(self) -> None:
+        userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        api = userservice.service().provider().api
+        api.get_vm_info.side_effect = opensh_exceptions.OpenshiftConnectionError("no answer")
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        self.assertEqual(events, ["release"])
+
+    def test_the_stop_is_not_sent_to_a_vm_given_to_another_user_after_the_release(self) -> None:
+        userservice, events, vm = self._logout_fixture(opensh_types.State.STOPPED, "stop")
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        self.assertEqual(events, ["release"])
+        vm["status"] = opensh_types.State.RUNNING  # another user gets the VM and starts it
+        vm["run_strategy"] = "Always"
+        state = TaskState.RUNNING
+        for _ in range(5):
+            state = userservice.check_state()
+            if state == TaskState.FINISHED:
+                break
+        self.assertEqual(state, TaskState.FINISHED)
+        self.assertEqual(events, ["release"])
+
+    def test_a_destroy_saved_before_the_release_does_not_stop_the_vm_given_to_another_user(self) -> None:
+        userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        # Saved by the code before the release: the VM was already released and its snapshot step is queued
+        userservice._queue = [Operation.DELETE, Operation.SNAPSHOT_RECOVER, Operation.FINISH]
+        state = TaskState.RUNNING
+        for _ in range(5):
+            state = userservice.check_state()
+            if state == TaskState.FINISHED:
+                break
+        self.assertEqual(state, TaskState.FINISHED)
+        self.assertEqual(events, [])

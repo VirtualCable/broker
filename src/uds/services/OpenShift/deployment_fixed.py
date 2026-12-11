@@ -49,7 +49,6 @@ if typing.TYPE_CHECKING:
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-
 class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializable):
     # : Recheck every ten seconds by default (for task methods)
     suggested_delay = 4
@@ -151,7 +150,6 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
 
         return types.states.TaskState.RUNNING
 
-    # Check methods
     @typing.override
     def op_start_checker(self) -> types.states.TaskState:
         """
@@ -174,7 +172,9 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
             # so a VM still shown as stopped with runStrategy Always is starting, not refusing
             vm = self._vm()
             if vm.status.is_off() and vm.run_strategy != "Always":
-                return self.error(f"VM {self._name} refused to start {opensh_consts.MAX_REFUSED_STARTS} times in a row")
+                return self.error(
+                    f"VM {self._name} refused to start {opensh_consts.MAX_REFUSED_STARTS} times in a row"
+                )
             # Starting, running or still stopping is no refusal: the run starts again
             self._clear_refused_starts()
         # Running with runStrategy Halted is still stopping, not started, also when read again after a refusal
@@ -193,3 +193,30 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
         if vm.status == opensh_types.State.DATA_VOLUME_ERROR and halted:
             return types.states.TaskState.FINISHED
         return self._check_status(vm, opensh_types.State.STOPPED, opensh_types.State.SUSPENDED)
+
+    @typing.override
+    def op_delete(self) -> None:
+        """
+        Releases the VM. With on_logout set to stop, a running VM is stopped before it is released: the stop
+        is queued in front of this operation, so the VM stays assigned to this assignment until it is off.
+        """
+        try:
+            self.service().snapshot_recovery(userservice_instance=self)
+        except (exceptions.services.generics.RetryableError, opensh_exceptions.OpenshiftError):
+            # Without an answer the VM cannot be stopped here, so it is released as it was before
+            logger.warning("Could not read VM %s before releasing it", self._name)
+        # The stop is queued in front of this operation, which runs again once the VM has stopped
+        if self._current_op() != types.services.Operation.DELETE:
+            return
+        super().op_delete()
+        # Released, the VM is no longer this assignment's: the snapshot step that follows must not stop it
+        self._vmid = ""
+
+    @typing.override
+    def op_deleted_checker(self) -> types.states.TaskState:
+        """
+        The VM was released by the delete operation. Clearing its UID also covers an operation saved before
+        the release, so the snapshot step that follows does not read the released VM again.
+        """
+        self._vmid = ""
+        return types.states.TaskState.FINISHED

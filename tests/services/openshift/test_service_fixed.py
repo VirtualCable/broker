@@ -197,7 +197,8 @@ class TestOpenshiftServiceFixed(UDSTransactionTestCase):
         publication.uid = "uid-publication"
         api.list_vms.return_value = [publication, *fixtures.VMS]
         service.init_gui()
-        offered = {str(choice.id) for choice in service.machines.gui_description().choices or []}
+        choices = typing.cast("list[types.ui.ChoiceItem]", service.machines.gui_description().choices or [])
+        offered = {str(choice.id) for choice in choices}
         self.assertNotIn("uid-publication", offered)
         self.assertIn("uid-3", offered)
         provider_ctx.__exit__(None, None, None)
@@ -298,7 +299,8 @@ class TestOpenshiftServiceFixed(UDSTransactionTestCase):
         admin_vm.uid = "uid-admin"
         api.list_vms.return_value = [clone, admin_vm, *fixtures.VMS]
         service.init_gui()
-        offered = {str(choice.id) for choice in service.machines.gui_description().choices or []}
+        choices = typing.cast("list[types.ui.ChoiceItem]", service.machines.gui_description().choices or [])
+        offered = {str(choice.id) for choice in choices}
         self.assertNotIn("uid-clone", offered)
         self.assertNotIn("uid-admin", offered)
         self.assertIn("uid-3", offered)
@@ -359,6 +361,31 @@ class TestOpenshiftServiceFixed(UDSTransactionTestCase):
             service.snapshot_recovery(userservice)
         self.assertEqual(userservice._queue, [types.services.Operation.NOP, types.services.Operation.SHUTDOWN])
         provider_ctx.__exit__(None, None, None)
+
+    def test_logout_stop_also_stops_a_vm_that_is_not_off_yet(self) -> None:
+        stop = [types.services.Operation.NOP, types.services.Operation.SHUTDOWN]
+        cases = (
+            (openshift_types.State.STARTING, stop),
+            (openshift_types.State.MIGRATING, stop),
+            (openshift_types.State.STOPPING, stop),
+            (openshift_types.State.PAUSED, stop),
+            (openshift_types.State.STOPPED, []),
+        )
+        for status, queue in cases:
+            with self.subTest(status=status):
+                service, _, provider_ctx = self._create_service_fixed_with_provider()
+                try:
+                    fixtures.replace_vm_info("vm-3", status=status)
+                    service.on_logout.value = "stop"
+                    userservice = mock.Mock()
+                    userservice._vmid = "uid-3"
+                    userservice._name = "vm-3"
+                    userservice._queue = []
+                    with mock.patch.object(service, "do_log"):
+                        service.snapshot_recovery(userservice)
+                    self.assertEqual(userservice._queue, queue)
+                finally:
+                    provider_ctx.__exit__(None, None, None)
 
     def test_ready_only_while_the_vm_exists_and_runs(self) -> None:
         service, _, provider_ctx = self._create_service_fixed_with_provider()

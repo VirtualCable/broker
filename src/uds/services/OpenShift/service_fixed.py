@@ -234,7 +234,7 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
                 vm = self._vm_info(userservice_instance._vmid)
             except oshift_exceptions.OpenshiftNotFoundError:
                 return  # Gone, or its name now belongs to another VM: nothing to stop
-            if vm.is_running():
+            if not vm.status.is_off():
                 userservice_instance._queue.insert(0, types.services.Operation.NOP)
                 userservice_instance._queue.insert(1, types.services.Operation.SHUTDOWN)
                 self.do_log(types.log.LogLevel.INFO, f"Stopping machine {vm.name} after logout")
