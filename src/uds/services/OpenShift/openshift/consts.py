@@ -62,3 +62,5 @@ START_FAILURE_STATES: typing.Final[frozenset[types.State]] = frozenset(
 )
 # Checks in a row that a start may be refused while the VM stays off: about two minutes at the checker interval
 MAX_REFUSED_STARTS: typing.Final[int] = 30
+# Checks in a row that a stop may be refused before its VM is released: about two minutes
+MAX_REFUSED_STOPS: typing.Final[int] = 30

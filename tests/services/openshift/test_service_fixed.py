@@ -447,3 +447,14 @@ class TestOpenshiftServiceFixed(UDSTransactionTestCase):
         with service._assigned_access() as assigned:
             self.assertNotIn(vmid, assigned)
         provider_ctx.__exit__(None, None, None)
+
+    def test_an_api_that_gives_no_answer_is_not_a_ready_machine(self) -> None:
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        api = typing.cast(mock.MagicMock, service.api)
+        api.get_vm_info.side_effect = openshift_exceptions.OpenshiftConnectionError("no answer")
+        # Not ready: the assignation starts the machine, and that start waits for the API
+        self.assertFalse(service.is_ready("uid-3"))
+        api.get_vm_info.side_effect = openshift_exceptions.OpenshiftAuthError("expired")
+        with self.assertRaises(openshift_exceptions.OpenshiftAuthError):
+            service.is_ready("uid-3")
+        provider_ctx.__exit__(None, None, None)

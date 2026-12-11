@@ -243,8 +243,15 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
     def is_ready(self, vmid: str) -> bool:
         """
         A machine is ready when it exists and runs. A stopped one is not ready, so the assignation starts it.
+        An API that gives no answer is not a ready machine either: the start that follows waits for the API.
         """
-        return self._vm_info(vmid).is_running()
+        try:
+            return self._vm_info(vmid).is_running()
+        except oshift_exceptions.OpenshiftError as e:
+            if not oshift_exceptions.is_transient(e):
+                raise
+            logger.warning("Could not check machine %s (%s), it is not ready yet", vmid, e)
+            return False
 
     # Utility
     def sanitized_name(self, name: str) -> str:

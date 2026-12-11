@@ -104,14 +104,20 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
     @typing.override
     def op_start(self) -> None:
         """
-        Start the VM of this assignment, if it is off. A start the API gives no answer to is left to the start
-        checker: an executor that raises a retryable error would end the operation as finished.
+        Start the VM of this assignment, if it is off. A start the API gives no answer to, or that fails on a
+        transient error, is left to the start checker. A failure that does not clear fails the start.
         """
         self._clear_refused_starts()
         try:
             self._start_if_off(self._vm())
         except exceptions.services.generics.RetryableError:
             logger.warning("Start of VM %s not confirmed, the start checker will try again", self._name)
+        except opensh_exceptions.OpenshiftError as e:
+            if not opensh_exceptions.is_transient(e):
+                raise
+            logger.warning(
+                "Could not read VM %s to start it (%s), the start checker will try again", self._name, e
+            )
 
     @typing.override
     def op_stop(self) -> None:
@@ -167,6 +173,12 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
             # An answer the API never gave is not a refusal, so it breaks the run of refusals
             self._clear_refused_starts()
             raise
+        except opensh_exceptions.OpenshiftError as e:
+            if not opensh_exceptions.is_transient(e):
+                raise
+            # A failure that clears by itself is not a refusal either, and breaks the run the same way
+            self._clear_refused_starts()
+            return types.states.TaskState.RUNNING
 
     def _check_start(self) -> types.states.TaskState:
         vm = self._vm()
@@ -210,7 +222,7 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
     def _check_stop_before_release(self) -> types.states.TaskState:
         """
         The stop before the release never fails the removal: an error would keep the VM assigned, also with
-        keep on error, so a VM that does not stop in time, fails or cannot be read is released as it is.
+        keep on error, so a VM that does not stop in time, fails or cannot be read for good is released as it is.
         """
         if self._record_stop_check() >= self.max_state_checks:
             logger.warning("VM %s did not stop in time, releasing it", self._name)
@@ -220,14 +232,26 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
             if vm.status.is_error():
                 logger.warning("VM %s is in error state %s, releasing it", self._name, vm.status)
                 return types.states.TaskState.FINISHED
-            # Still this assignment's VM, so a refused or unanswered stop is safe to send again
+            # Still this assignment's VM, so a stop that is not answered is safe to send again. With the flag an
+            # unanswered stop raises, so False is a refusal, and a VM refused for too long is released anyway
             if vm.run_strategy != "Halted" and not vm.status.is_off():
-                self.service().api.stop_vm(self._name, uid=self._vmid)
+                if self.service().api.stop_vm(self._name, uid=self._vmid, retry_when_unanswered=True):
+                    self._clear_refused_stops()
+                elif self._record_refused_stop() >= opensh_consts.MAX_REFUSED_STOPS:
+                    logger.warning("VM %s keeps refusing the stop, releasing it", self._name)
+                    return types.states.TaskState.FINISHED
+            else:
+                self._clear_refused_stops()
         except exceptions.services.generics.RetryableError:
+            self._clear_refused_stops()
             raise
         except opensh_exceptions.OpenshiftError as e:
-            logger.warning("Could not stop VM %s (%s), releasing it", self._name, e)
-            return types.states.TaskState.FINISHED
+            if not opensh_exceptions.is_transient(e):
+                logger.warning("Could not stop VM %s (%s), releasing it", self._name, e)
+                return types.states.TaskState.FINISHED
+            # The VM may still run, so the stop keeps waiting. An answer that never came breaks the run of refusals
+            self._clear_refused_stops()
+            return types.states.TaskState.RUNNING
         return self._check_stop(vm)
 
     def _is_held_for_removal(self) -> bool:
@@ -236,7 +260,8 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
     def _is_stop_left_after_release(self) -> bool:
         # Queues saved by the previous version stop the VM after its DELETE, when it may be another user's
         stopping = self._current_op() in (types.services.Operation.STOP, types.services.Operation.SHUTDOWN)
-        return stopping and not self._is_held_for_removal()
+        queued_by_snapshot = types.services.Operation.SNAPSHOT_RECOVER in self._queue
+        return stopping and queued_by_snapshot and not self._is_held_for_removal()
 
     def _forget_released_vm(self) -> None:
         self._vmid = ""
@@ -250,6 +275,17 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
     def _clear_stop_checks(self) -> None:
         with self.storage.as_dict() as data:
             data.delete("stop_checks")
+            data.delete("refused_stops")
+
+    def _record_refused_stop(self) -> int:
+        with self.storage.as_dict() as data:
+            refused = data.get("refused_stops", 0) + 1
+            data["refused_stops"] = refused
+        return refused
+
+    def _clear_refused_stops(self) -> None:
+        with self.storage.as_dict() as data:
+            data.delete("refused_stops")
 
     @typing.override
     def destroy(self) -> types.states.TaskState:
@@ -262,7 +298,8 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
     def op_delete(self) -> None:
         """
         Releases the VM. With on_logout set to stop, a running VM is stopped before it is released: the stop
-        is queued in front of this operation, so the VM stays assigned to this assignment until it is off.
+        is queued in front of this operation, so the VM stays assigned to this assignment while it stops. The
+        release goes on once the VM is off, or once the stop gives up.
         """
         if not self._stop_before_release_queued():
             self._queue_stop_before_release()
@@ -277,11 +314,10 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
     def _queue_stop_before_release(self) -> None:
         try:
             self.service().snapshot_recovery(userservice_instance=self)
-        except exceptions.services.generics.RetryableError:
-            # Unread, the VM may be running: the stop checker reads it again and releases it if it never answers
+        except (exceptions.services.generics.RetryableError, opensh_exceptions.OpenshiftError) as e:
+            # Unread, the VM may be running: the stop checker reads it again and releases it when that cannot be done
+            logger.warning("Could not read VM %s before releasing it (%s)", self._name, e)
             self._queue[0:0] = [types.services.Operation.NOP, types.services.Operation.SHUTDOWN]
-        except opensh_exceptions.OpenshiftError:
-            logger.warning("Could not read VM %s before releasing it", self._name)
         if self._current_op() != types.services.Operation.DELETE:
             with self.storage.as_dict() as data:
                 data["stop_before_release"] = True

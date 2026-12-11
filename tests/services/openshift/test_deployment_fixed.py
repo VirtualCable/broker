@@ -40,7 +40,7 @@ from uds.core.types.services import Operation
 from uds.core.types.states import TaskState
 from uds.services.OpenShift.deployment_fixed import OpenshiftUserServiceFixed
 from uds.services.OpenShift.openshift import exceptions as opensh_exceptions
-from uds.services.OpenShift.openshift.consts import MAX_REFUSED_STARTS
+from uds.services.OpenShift.openshift.consts import MAX_REFUSED_STARTS, MAX_REFUSED_STOPS
 from uds.services.OpenShift.openshift import types as opensh_types
 
 
@@ -699,7 +699,7 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
             mock.patch.object(api, "stop_vm") as stop_mock,
         ):
             self.assertEqual(userservice.op_stop_checker(), TaskState.RUNNING)
-        stop_mock.assert_called_once_with("fixed-vm", uid="uid-fixed")
+        stop_mock.assert_called_once_with("fixed-vm", uid="uid-fixed", retry_when_unanswered=True)
 
     def test_op_stop_checker_does_not_resend_the_stop_to_a_halting_vm(self) -> None:
         userservice = self._create_userservice_fixed()
@@ -785,7 +785,7 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
                 is_running=lambda: vm["status"] == opensh_types.State.RUNNING,
             )
 
-        def stop_vm(name: str, uid: str | None = None) -> bool:
+        def stop_vm(name: str, uid: str | None = None, **kwargs: typing.Any) -> bool:
             events.append("stop")
             if stop_answers:
                 vm["run_strategy"] = "Halted"
@@ -917,6 +917,7 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
             state = self._check_until_done(userservice)
         self.assertEqual(state, TaskState.FINISHED)
         self.assertEqual(events, ["release"])
+        self.assertGreater(api.get_vm_info.call_count, 3)
 
     def test_the_stop_is_not_sent_to_a_vm_given_to_another_user_after_the_release(self) -> None:
         userservice, events, vm = self._logout_fixture(opensh_types.State.STOPPED, "stop")
@@ -959,3 +960,133 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
                     state = self._check_until_done(userservice)
                 self.assertEqual(state, TaskState.FINISHED)
                 self.assertEqual(events, [])
+
+    def test_destroy_waits_out_a_transient_failure_to_read_the_vm(self) -> None:
+        userservice, events, vm = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        api = userservice.service().provider().api
+        answer = api.get_vm_info.side_effect
+        api.get_vm_info.side_effect = opensh_exceptions.OpenshiftError("Error on request GET vm: 503")
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        self.assertEqual(events, [])
+        api.get_vm_info.side_effect = answer
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events, ["stop"])
+        vm["status"] = opensh_types.State.STOPPED
+        self.assertEqual(self._check_until_done(userservice), TaskState.FINISHED)
+        self.assertEqual(events, ["stop", "release"])
+
+    def test_a_transient_failure_during_the_stop_wait_keeps_waiting(self) -> None:
+        userservice, events, vm = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        api = userservice.service().provider().api
+        answer = api.get_vm_info.side_effect
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events, ["stop"])
+        api.get_vm_info.side_effect = opensh_exceptions.OpenshiftError("Error on request GET vm: 503")
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events, ["stop"])
+        api.get_vm_info.side_effect = answer
+        vm["status"] = opensh_types.State.STOPPED
+        self.assertEqual(self._check_until_done(userservice), TaskState.FINISHED)
+        self.assertEqual(events, ["stop", "release"])
+
+    def test_a_stop_that_is_not_part_of_a_removal_keeps_its_vm(self) -> None:
+        userservice, _, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        userservice._queue = [Operation.SHUTDOWN, Operation.FINISH]
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(userservice._vmid, "uid-fixed")
+
+    def test_a_stop_refused_for_too_long_releases_the_vm(self) -> None:
+        userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop", stop_answers=False)
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        state = TaskState.RUNNING
+        for _ in range(MAX_REFUSED_STOPS + 5):
+            state = userservice.check_state()
+            if state != TaskState.RUNNING:
+                break
+        self.assertEqual(state, TaskState.FINISHED)
+        self.assertEqual(events.count("release"), 1)
+
+    def test_an_oauth_failure_during_the_stop_wait_keeps_waiting(self) -> None:
+        userservice, events, vm = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        api = userservice.service().provider().api
+        answer = api.get_vm_info.side_effect
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        api.get_vm_info.side_effect = opensh_exceptions.OpenshiftOAuthUnavailableError("oauth down")
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events, ["stop"])
+        api.get_vm_info.side_effect = answer
+        vm["status"] = opensh_types.State.STOPPED
+        self.assertEqual(self._check_until_done(userservice), TaskState.FINISHED)
+        self.assertEqual(events, ["stop", "release"])
+
+    def test_a_transient_failure_that_stays_releases_the_vm_at_the_limit(self) -> None:
+        userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        api = userservice.service().provider().api
+        api.get_vm_info.side_effect = opensh_exceptions.OpenshiftError("Error on request GET vm: 503")
+        with mock.patch.object(userservice, "max_state_checks", 3):
+            self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+            state = self._check_until_done(userservice)
+        self.assertEqual(state, TaskState.FINISHED)
+        self.assertEqual(events, ["release"])
+
+    def test_a_permanent_error_at_the_first_stop_check_releases_at_once(self) -> None:
+        userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        api = userservice.service().provider().api
+        api.get_vm_info.side_effect = opensh_exceptions.OpenshiftAuthError("expired")
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events, [])
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events, ["release"])
+
+    def test_a_transient_failure_breaks_the_run_of_refused_stops(self) -> None:
+        userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop", stop_answers=False)
+        api = userservice.service().provider().api
+        answer = api.get_vm_info.side_effect
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        for _ in range(20):
+            self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        api.get_vm_info.side_effect = opensh_exceptions.OpenshiftError("Error on request GET vm: 503")
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        api.get_vm_info.side_effect = answer
+        # The refusals before the failure do not count: the run starts again, so 25 more do not release the VM
+        for _ in range(25):
+            self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(self._check_until_done(userservice), TaskState.FINISHED)
+        self.assertEqual(events.count("release"), 1)
+
+    def test_a_halted_vm_breaks_the_run_of_refused_stops(self) -> None:
+        userservice, events, vm = self._logout_fixture(opensh_types.State.RUNNING, "stop", stop_answers=False)
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        for _ in range(MAX_REFUSED_STOPS - 1):
+            self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        vm["run_strategy"] = "Halted"  # Stopping by itself: the API refuses nothing, so the run starts again
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        vm["run_strategy"] = "Always"
+        for _ in range(MAX_REFUSED_STOPS - 1):
+            self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events.count("release"), 0)
+
+    def test_destroy_releases_a_vm_that_cannot_be_read_for_good_without_waiting(self) -> None:
+        userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        api = userservice.service().provider().api
+        answer = api.get_vm_info.side_effect
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        api.get_vm_info.side_effect = ValueError("unexpected")
+        self.assertEqual(self._check_until_done(userservice), TaskState.FINISHED)
+        self.assertEqual(events, ["release"])
+        api.get_vm_info.side_effect = answer
+
+    def test_a_transient_read_failure_at_the_start_waits_for_the_checker(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        transient = opensh_exceptions.OpenshiftError("Error on request GET vm: 503")
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=transient),
+            mock.patch.object(api, "start_vm") as start_mock,
+        ):
+            userservice.op_start()
+            self.assertEqual(userservice.op_start_checker(), TaskState.RUNNING)
+        start_mock.assert_not_called()
