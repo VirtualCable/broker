@@ -44,7 +44,7 @@ if typing.TYPE_CHECKING:
     from django.http import HttpRequest
 
 
-@weblogin_required(role=consts.Role.ADMIN)
+@weblogin_required(role=consts.Role.STAFF)
 def index(request: "HttpRequest") -> HttpResponse:
     # Gets csrf token
     csrf_token = csrf.get_token(request)
