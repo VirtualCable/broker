@@ -26,6 +26,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."""
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 from uds.core import exceptions
@@ -43,9 +44,28 @@ class OpenshiftAuthError(OpenshiftError, exceptions.services.generics.FatalError
     pass
 
 
+class OpenshiftOAuthUnavailableError(OpenshiftAuthError):
+    pass
+
+
 class OpenshiftPermissionError(OpenshiftError, exceptions.services.generics.FatalError):
     pass
 
 
 class OpenshiftNotFoundError(OpenshiftError, exceptions.services.generics.NotFoundError):
     pass
+
+
+class OpenshiftConflictError(OpenshiftError):
+    pass
+
+
+class OpenshiftRefusedError(OpenshiftError):
+    pass
+
+
+class OpenshiftUnreadableError(OpenshiftError):
+    """
+    The VM could not be read and the cause is not an answer of the API (an unexpected exception): it does
+    not clear by itself.
+    """

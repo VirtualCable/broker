@@ -8,6 +8,8 @@ from . import exceptions
 
 logger: logging.Logger = logging.getLogger(__name__)
 
+_MAX_LOGGED_STATE_LENGTH: typing.Final[int] = 32
+
 
 class State(enum.StrEnum):
     """
@@ -143,6 +145,21 @@ class State(enum.StrEnum):
         """
         return self not in (State.NOT_USABLE, State.UNKNOWN)
 
+    def is_selectable(self) -> bool:
+        """
+        Check if a fixed pool can assign a VM in this state: one that runs, is off, or is moving to one of those.
+        Error, paused, provisioning and terminating states are left out: a start would wait for them, and some of
+        them never end by themselves.
+        """
+        return self in {
+            State.STOPPED,
+            State.SUSPENDED,
+            State.RUNNING,
+            State.STARTING,
+            State.STOPPING,
+            State.MIGRATING,
+        }
+
     @staticmethod
     def from_string(state: str) -> "State":
         """
@@ -151,7 +168,16 @@ class State(enum.StrEnum):
         try:
             return State(state)
         except ValueError:
-            logger.warning(f"Unknown instance state: {state}")
+            # Only a plain word is named in the log: any other text could come from the API
+            if (
+                isinstance(state, str)
+                and state.isascii()
+                and state.isalpha()
+                and len(state) <= _MAX_LOGGED_STATE_LENGTH
+            ):
+                logger.warning("Unknown instance state reported by the API: %s", state)
+            else:
+                logger.warning("Unknown instance state reported by the API")
             return State.UNKNOWN
 
 
@@ -170,7 +196,7 @@ class Interface:
                 ip_address=dictionary.get("ipAddress", ""),
             )
         except Exception as e:
-            logger.error(f"Error creating Interface from dict: {e}")
+            logger.error("Error creating Interface from dict (%s)", type(e).__name__)
             raise exceptions.OpenshiftError("Invalid Interface data") from e
 
 
@@ -189,7 +215,7 @@ class VolumeTemplate:
             requests = resources.get("requests", {})
             return VolumeTemplate(name=meta.get("name", ""), storage=requests.get("storage", ""))
         except Exception as e:
-            logger.error(f"Error creating VolumeTemplate from dict: {e}")
+            logger.error("Error creating VolumeTemplate from dict (%s)", type(e).__name__)
             raise exceptions.OpenshiftError("Invalid VolumeTemplate data") from e
 
     @staticmethod
@@ -210,7 +236,7 @@ class DeviceDisk:
                 boot_order=dictionary.get("bootOrder", 0),
             )
         except Exception as e:
-            logger.error(f"Error creating DeviceDisk from dict: {e}")
+            logger.error("Error creating DeviceDisk from dict (%s)", type(e).__name__)
             raise exceptions.OpenshiftError("Invalid DeviceDisk data") from e
 
 
@@ -228,7 +254,7 @@ class Volume:
                 data_volume=dv.get("name", ""),
             )
         except Exception as e:
-            logger.error(f"Error creating Volume from dict: {e}")
+            logger.error("Error creating Volume from dict (%s)", type(e).__name__)
             raise exceptions.OpenshiftError("Invalid Volume data") from e
 
 
@@ -241,6 +267,8 @@ class VM:
     volume_template: VolumeTemplate
     disks: list[DeviceDisk]
     volumes: list[Volume]
+    run_strategy: str = ""
+    has_instance: bool = False
     # phase: State = State.UNKNOWN  # Use InstanceStatus for phase
 
     def validate(self) -> "VM":
@@ -252,28 +280,43 @@ class VM:
     def is_usable(self) -> bool:
         return self.status.is_usable()
 
+    def is_selectable(self) -> bool:
+        return self.status.is_selectable()
+
     def is_running(self) -> bool:
         return self.status.is_running()
+
+    def is_uds_managed(self) -> bool:
+        # Clones are named with the basename (UDS and three letters by default, no dash); publications are uds-pub-*
+        return self.name.startswith("uds")
 
     @staticmethod
     def from_dict(dictionary: collections.abc.MutableMapping[str, typing.Any]) -> "VM":
         try:
             metadata = dictionary.get("metadata", {})
-            status = dictionary.get("status", {}).get("printableStatus", "UNKNOWN")
+            # A missing status is no name the API reported, so the log names no value for it
+            status = dictionary.get("status", {}).get("printableStatus", "")
             spec: dict[str, typing.Any] = dictionary.get("spec", {})
             template = spec.get("template", {}).get("spec", {})
+            data_volume_templates = spec.get("dataVolumeTemplates") or []
             return VM(
                 name=metadata.get("name", ""),
                 namespace=metadata.get("namespace", ""),
                 uid=metadata.get("uid", ""),
                 status=State.from_string(status),
-                volume_template=VolumeTemplate.from_dict(spec.get("dataVolumeTemplates", [{}])[0]),
+                volume_template=(
+                    VolumeTemplate.from_dict(data_volume_templates[0])
+                    if data_volume_templates
+                    else VolumeTemplate.none()
+                ),
                 disks=[DeviceDisk.from_dict(disk) for disk in template.get("devices", {}).get("disks", [])],
                 volumes=[Volume.from_dict(vol) for vol in template.get("volumes", [])],
+                run_strategy=spec.get("runStrategy") or "",
+                has_instance="instance" in dictionary,
                 # phase=State.from_string(phase_str) if phase_str else State.UNKNOWN,
             )
         except Exception as e:
-            logger.error(f"Error creating Definition from dict: {e}")
+            logger.error("Error creating Definition from dict (%s)", type(e).__name__)
             raise exceptions.OpenshiftError("Invalid Definition data") from e
 
 

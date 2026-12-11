@@ -26,6 +26,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."""
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 # DEFAULT_PORT = 8006
@@ -46,3 +47,5 @@ CACHE_VM_INFO_DURATION: typing.Final[int] = consts.cache.SHORTEST_CACHE_TIMEOUT
 CACHE_DURATION_LONG: typing.Final[int] = consts.cache.EXTREME_CACHE_TIMEOUT
 
 MAX_ITEMS_PER_REQUEST: typing.Final[int] = 25  # Max instances per request
+# Total attempts at a write that the API refuses because the VM changed since it was read
+MAX_UPDATE_ATTEMPTS: typing.Final[int] = 3

@@ -27,15 +27,18 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import logging
 import typing
 
+from uds.core import exceptions
 from uds.core import types
 from uds.core.services.generics.fixed.userservice import FixedUserService
 from uds.core.util import autoserializable
 
+from .openshift import exceptions as opensh_exceptions
 from .openshift import types as opensh_types
 
 # Not imported at runtime, just for type checking
@@ -43,6 +46,17 @@ if typing.TYPE_CHECKING:
     from . import service_fixed
 
 logger: logging.Logger = logging.getLogger(__name__)
+
+# KubeVirt states that do not clear by themselves, so a start fails on them. Image pulls, crash loops and
+# unschedulable VMs can clear while waiting, so they are waited for within the check limit
+_START_FAILURE_STATES: typing.Final[frozenset[opensh_types.State]] = frozenset(
+    {
+        opensh_types.State.ERROR_PVC_NOT_FOUND,
+        opensh_types.State.DATA_VOLUME_ERROR,
+    }
+)
+# Checks in a row that a start may be refused while the VM stays off: about two minutes at the checker interval
+MAX_REFUSED_STARTS: typing.Final[int] = 30
 
 
 class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializable):
@@ -56,42 +70,92 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
         """
         return typing.cast("service_fixed.OpenshiftServiceFixed", super().service())
 
+    def _vm(self) -> opensh_types.VM:
+        """
+        The VM of this assignment. Its name can be taken by another VM after a deletion, so the UID decides.
+        """
+        if not self._name or not self._vmid:
+            raise opensh_exceptions.OpenshiftNotFoundError("No VM assigned")
+        try:
+            vm = self.service().api.get_vm_info(self._name)
+        except opensh_exceptions.OpenshiftError:
+            raise
+        except Exception as e:
+            raise opensh_exceptions.OpenshiftUnreadableError(f"Error reading VM ({type(e).__name__})") from None
+        if vm.uid != self._vmid:
+            raise opensh_exceptions.OpenshiftNotFoundError(f"VM {self._name} is not {self._vmid} any more")
+        return vm
+
+    def _start_if_off(self, vm: opensh_types.VM) -> bool:
+        """
+        Starts the VM if it is off. Returns False when the start was sent and not confirmed.
+        """
+        # A VM that is still stopping is left alone: op_start_checker starts it once it is off.
+        # A refused start is not an error: the checker reads the state and starts the VM again while it is off.
+        if not vm.status.is_off():
+            return True
+        # An API that gives no answer raises, and the executor retries it: only a refusal returns False
+        if self.service().api.start_vm(self._name, uid=self._vmid, retry_when_unanswered=True):
+            return True
+        logger.warning("Start of VM %s not confirmed, the start checker will read its state", self._name)
+        return False
+
+    def _record_refused_start(self) -> int:
+        with self.storage.as_dict() as data:
+            refused = data.get("refused_starts", 0) + 1
+            data["refused_starts"] = refused
+        return refused
+
+    def _clear_refused_starts(self) -> None:
+        with self.storage.as_dict() as data:
+            data.delete("refused_starts")
+
     @typing.override
     def op_start(self) -> None:
         """
-        Start a VM by name.
+        Start the VM of this assignment, if it is off. A start the API gives no answer to is left to the start
+        checker: an executor that raises a retryable error would end the operation as finished.
         """
-        vm = self.service().provider().api.get_vm_info(self._name)
-
-        if vm and vm.status.is_off():
-            self.service().provider().api.start_vm(self._name)
+        self._clear_refused_starts()
+        try:
+            self._start_if_off(self._vm())
+        except exceptions.services.generics.RetryableError:
+            logger.warning("Start of VM %s not confirmed, the start checker will try again", self._name)
 
     @typing.override
     def op_stop(self) -> None:
         """
-        Stop a VM by name.
+        Stop the VM of this assignment, if it is running. A VM the API gives no answer for is left to the stop
+        checker, for the same reason as the start.
         """
-        vm = self.service().provider().api.get_vm_info(self._name)
-
+        try:
+            vm = self._vm()
+        except exceptions.services.generics.RetryableError:
+            logger.warning("Could not read VM %s to stop it, the stop checker will read its state", self._name)
+            return
         # If vm is not running, do nothing
-        if vm and vm.status.is_off():
+        if vm.status.is_off():
             logger.debug("Machine %s is already stopped", self._name)
             return
 
-        # If vm is running, stop it
+        # If vm is running, stop it. A refused stop is not an error: the stop checker reads the state
         logger.debug("Machine %s is running, stopping it", self._name)
-        self.service().api.stop_vm(self._name)
+        if not self.service().api.stop_vm(self._name, uid=self._vmid):
+            logger.warning("Stop of VM %s not confirmed, the stop checker will read its state", self._name)
 
     # Check methods
-    def _check_status(self, *status: opensh_types.State) -> types.states.TaskState:
+    def _check_status(
+        self,
+        vm: opensh_types.VM,
+        *target: opensh_types.State,
+        failures: frozenset[opensh_types.State] = frozenset(),
+    ) -> types.states.TaskState:
         """
         Checks the status of the vm and returns the appropriate TaskState.
         """
-        vm = self.service().provider().api.get_vm_info(self._name)
-
-        if vm and vm.status in status:
+        if vm.status in target:
             return types.states.TaskState.FINISHED
-        elif vm and vm.status.is_error():
+        if vm.status.is_error() or vm.status in failures:
             return self.error(f"VM {self._name} is in error state: {vm.status}")
 
         return types.states.TaskState.RUNNING
@@ -100,18 +164,38 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
     @typing.override
     def op_start_checker(self) -> types.states.TaskState:
         """
-        Checks if machine has started
+        Checks if machine has started. A start refused for too many checks in a row fails the assignment.
         """
-        return self._check_status(
-            opensh_types.State.RUNNING,
-        )
+        try:
+            return self._check_start()
+        except exceptions.services.generics.RetryableError:
+            # An answer the API never gave is not a refusal, so it breaks the run of refusals
+            self._clear_refused_starts()
+            raise
+
+    def _check_start(self) -> types.states.TaskState:
+        vm = self._vm()
+        # A VM already set to Always is starting, even while its status lags: nothing is sent to it
+        if vm.run_strategy == "Always" or self._start_if_off(vm):
+            self._clear_refused_starts()
+        elif self._record_refused_start() >= MAX_REFUSED_STARTS:
+            # The refused start may have landed while its answer was lost. The status lags the runStrategy,
+            # so a VM still shown as stopped with runStrategy Always is starting, not refusing
+            vm = self._vm()
+            if vm.status.is_off() and vm.run_strategy != "Always":
+                return self.error(f"VM {self._name} refused to start {MAX_REFUSED_STARTS} times in a row")
+            # Starting, running or still stopping is no refusal: the run starts again
+            self._clear_refused_starts()
+        return self._check_status(vm, opensh_types.State.RUNNING, failures=_START_FAILURE_STATES)
 
     @typing.override
     def op_stop_checker(self) -> types.states.TaskState:
         """
         Checks if machine has stoped
         """
-        return self._check_status(
-            opensh_types.State.STOPPED,
-            opensh_types.State.SUSPENDED,
-        )
+        vm = self._vm()
+        # KubeVirt reports a DataVolume error before Stopped, even for a halted VM without instance
+        halted = vm.run_strategy == "Halted" and not vm.has_instance
+        if vm.status == opensh_types.State.DATA_VOLUME_ERROR and halted:
+            return types.states.TaskState.FINISHED
+        return self._check_status(vm, opensh_types.State.STOPPED, opensh_types.State.SUSPENDED)

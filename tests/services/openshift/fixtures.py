@@ -156,7 +156,7 @@ SERVICE_VALUES_DICT: gui.ValuesDictType = {
 # Service fixed values
 SERVICE_FIXED_VALUES_DICT: gui.ValuesDictType = {
     "token": "",
-    "machines": [VMS[2].name, VMS[3].name, VMS[4].name],
+    "machines": [VMS[2].uid, VMS[3].uid, VMS[4].uid],
     "on_logout": "no",
     "randomize": False,
     "maintain_on_error": False,

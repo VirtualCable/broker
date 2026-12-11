@@ -1,4 +1,3 @@
-
 #
 # Copyright (c) 2024 Virtual Cable S.L.
 # All rights reserved.
@@ -28,17 +27,24 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
+import traceback
+import typing
 from unittest import mock
 
 from tests.services.openshift import fixtures
 from tests.utils.test import UDSTransactionTestCase
+from uds.core.types.services import Operation
 from uds.core.types.states import TaskState
+from uds.services.OpenShift.deployment_fixed import MAX_REFUSED_STARTS, OpenshiftUserServiceFixed
+from uds.services.OpenShift.openshift import exceptions as opensh_exceptions
+from uds.services.OpenShift.openshift import types as opensh_types
 
 
 class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
-    def _create_userservice_fixed(self):
+    def _create_userservice_fixed(self) -> OpenshiftUserServiceFixed:
         """
         Helper to create a fixed userservice instance for deployment_fixed operation tests.
         Returns:
@@ -46,6 +52,7 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         """
         userservice = fixtures.create_userservice_fixed()
         userservice._name = "fixed-vm"
+        userservice._vmid = "uid-fixed"
         return userservice
 
     def setUp(self) -> None:
@@ -53,18 +60,38 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         fixtures.clear()
 
     # --- Start operation tests ---
+    def test_a_vm_read_that_fails_outside_requests_keeps_its_text_out(self) -> None:
+        userservice = self._create_userservice_fixed()
+        userservice._queue = [Operation.START]
+        api = userservice.service().provider().api
+        error = ValueError("Invalid redirect https://user:SECRET-VALUE@api.crc.testing:6443/x")
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=error),
+            mock.patch.object(userservice, "error", return_value=TaskState.ERROR) as error_mock,
+            self.assertLogs("uds.core.services.generics.fixed.userservice", level="DEBUG") as logs,
+        ):
+            self.assertEqual(userservice.check_state(), TaskState.ERROR)
+        self.assertTrue(any("Unexpected UserService check exception" in line for line in logs.output))
+        self.assertFalse(any("SECRET-VALUE" in line for line in logs.output))
+        for record in logs.records:
+            if record.exc_info:
+                self.assertNotIn("SECRET-VALUE", "".join(traceback.format_exception(*record.exc_info)))
+        self.assertNotIn("SECRET-VALUE", str(error_mock.call_args.args[0]))
+
     def test_op_start_vm_running(self) -> None:
         """
         Test that op_start does not start VM if it is already running.
         """
         userservice = self._create_userservice_fixed()
         api = userservice.service().provider().api
-        vm_mock = mock.Mock()
+        vm_mock = mock.Mock(uid="uid-fixed")
         vm_mock.status.is_off.return_value = False
-        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
-            with mock.patch.object(api, "start_vm") as start_mock:
-                userservice.op_start()
-                start_mock.assert_not_called()
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm") as start_mock,
+        ):
+            userservice.op_start()
+            start_mock.assert_not_called()
 
     def test_op_start_vm_off(self) -> None:
         """
@@ -72,12 +99,14 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         """
         userservice = self._create_userservice_fixed()
         api = userservice.service().provider().api
-        vm_mock = mock.Mock()
+        vm_mock = mock.Mock(uid="uid-fixed")
         vm_mock.status.is_off.return_value = True
-        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
-            with mock.patch.object(api, "start_vm") as start_mock:
-                userservice.op_start()
-                start_mock.assert_called_once_with("fixed-vm")
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm") as start_mock,
+        ):
+            userservice.op_start()
+            start_mock.assert_called_once_with("fixed-vm", uid="uid-fixed", retry_when_unanswered=True)
 
     # --- Stop operation tests ---
     def test_op_stop_vm_off(self) -> None:
@@ -86,12 +115,14 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         """
         userservice = self._create_userservice_fixed()
         api = userservice.service().provider().api
-        vm_mock = mock.Mock()
+        vm_mock = mock.Mock(uid="uid-fixed")
         vm_mock.status.is_off.return_value = True
-        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
-            with mock.patch.object(api, "stop_vm") as stop_mock:
-                userservice.op_stop()
-                stop_mock.assert_not_called()
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "stop_vm") as stop_mock,
+        ):
+            userservice.op_stop()
+            stop_mock.assert_not_called()
 
     def test_op_stop_vm_running(self) -> None:
         """
@@ -99,12 +130,14 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         """
         userservice = self._create_userservice_fixed()
         api = userservice.service().provider().api
-        vm_mock = mock.Mock()
+        vm_mock = mock.Mock(uid="uid-fixed")
         vm_mock.status.is_off.return_value = False
-        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
-            with mock.patch.object(api, "stop_vm") as stop_mock:
-                userservice.op_stop()
-                stop_mock.assert_called_once_with("fixed-vm")
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "stop_vm") as stop_mock,
+        ):
+            userservice.op_stop()
+            stop_mock.assert_called_once_with("fixed-vm", uid="uid-fixed")
 
     # --- Start checker tests ---
     def test_op_start_checker_running(self) -> None:
@@ -115,7 +148,8 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         api = userservice.service().provider().api
         status_mock = mock.Mock()
         status_mock.is_error.return_value = False
-        vm_mock = mock.Mock()
+        status_mock.is_off.return_value = False
+        vm_mock = mock.Mock(uid="uid-fixed")
         vm_mock.status = status_mock
         with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
             state = userservice.op_start_checker()
@@ -127,9 +161,7 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         """
         userservice = self._create_userservice_fixed()
         api = userservice.service().provider().api
-        vm_mock = mock.Mock()
-        from uds.services.OpenShift.openshift import types as opensh_types
-
+        vm_mock = mock.Mock(uid="uid-fixed")
         vm_mock.status = opensh_types.State.RUNNING
         with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
             state = userservice.op_start_checker()
@@ -142,7 +174,7 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         """
         userservice = self._create_userservice_fixed()
         api = userservice.service().provider().api
-        vm_mock = mock.Mock()
+        vm_mock = mock.Mock(uid="uid-fixed")
         status_mock = mock.Mock()
         status_mock.is_error.return_value = False
         vm_mock.status = status_mock
@@ -156,10 +188,498 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         """
         userservice = self._create_userservice_fixed()
         api = userservice.service().provider().api
-        vm_mock = mock.Mock()
-        from uds.services.OpenShift.openshift import types as opensh_types
-
+        vm_mock = mock.Mock(uid="uid-fixed")
         vm_mock.status = opensh_types.State.STOPPED
         with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
             state = userservice.op_stop_checker()
             self.assertEqual(state, TaskState.FINISHED)
+
+    def test_op_start_refuses_a_vm_with_another_uid(self) -> None:
+        """
+        A deleted VM can leave its name to a new one: the new VM must not be started.
+        """
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-other")
+        vm_mock.status.is_off.return_value = True
+        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
+            with (
+                mock.patch.object(api, "start_vm") as start_mock,
+                self.assertRaises(opensh_exceptions.OpenshiftNotFoundError),
+            ):
+                userservice.op_start()
+            start_mock.assert_not_called()
+
+    def test_op_start_does_not_fail_when_the_start_is_refused(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED)
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm", return_value=False) as start_mock,
+        ):
+            userservice.op_start()
+        start_mock.assert_called_once()
+
+    def test_op_start_checker_starts_again_while_the_vm_is_off(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED)
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm", return_value=False) as start_mock,
+        ):
+            state = userservice.op_start_checker()
+        self.assertEqual(state, TaskState.RUNNING)
+        start_mock.assert_called_once()
+
+    def test_op_start_checker_gives_up_on_a_start_refused_for_too_long(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm", return_value=False) as start_mock,
+        ):
+            states = [userservice.op_start_checker() for _ in range(MAX_REFUSED_STARTS)]
+        self.assertEqual(states[:-1], [TaskState.RUNNING] * (MAX_REFUSED_STARTS - 1))
+        self.assertEqual(states[-1], TaskState.ERROR)
+        self.assertEqual(start_mock.call_count, MAX_REFUSED_STARTS)
+
+    def test_refused_starts_count_again_after_a_start_is_confirmed(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED)
+        outcomes = [False] * (MAX_REFUSED_STARTS - 1) + [True] + [False] * (MAX_REFUSED_STARTS - 1)
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm", side_effect=outcomes),
+        ):
+            states = [userservice.op_start_checker() for _ in outcomes]
+        self.assertNotIn(TaskState.ERROR, states)
+
+    def test_a_new_start_begins_with_a_fresh_count(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED)
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm", return_value=False),
+        ):
+            for _ in range(MAX_REFUSED_STARTS - 1):
+                userservice.op_start_checker()
+            userservice.op_start()
+            state = userservice.op_start_checker()
+        self.assertEqual(state, TaskState.RUNNING)
+
+    def test_a_start_that_landed_at_the_limit_is_not_failed(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        running = mock.Mock(uid="uid-fixed", status=opensh_types.State.RUNNING, run_strategy="Always")
+        reads = [stopped] * MAX_REFUSED_STARTS + [running] * 2
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=reads),
+            mock.patch.object(api, "start_vm", return_value=False),
+        ):
+            states = [userservice.op_start_checker() for _ in range(MAX_REFUSED_STARTS + 1)]
+        self.assertNotIn(TaskState.ERROR, states)
+        self.assertEqual(states[MAX_REFUSED_STARTS - 1], TaskState.FINISHED)
+
+    def test_a_start_whose_status_lags_at_the_limit_is_not_failed(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        starting = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Always")
+        reads = [stopped] * MAX_REFUSED_STARTS + [starting]
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=reads) as read_mock,
+            mock.patch.object(api, "start_vm", return_value=False),
+        ):
+            states = [userservice.op_start_checker() for _ in range(MAX_REFUSED_STARTS)]
+        self.assertEqual(states[-1], TaskState.RUNNING)
+        self.assertEqual(read_mock.call_count, MAX_REFUSED_STARTS + 1)
+
+    def test_a_connection_error_at_the_limit_keeps_the_start_pending(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        down = opensh_exceptions.OpenshiftConnectionError("connection refused")
+        # The tick at the limit reads twice: its fresh read is the first failing one
+        reads = [stopped] * MAX_REFUSED_STARTS + [down] * 3
+        userservice._queue = [Operation.START, Operation.FINISH]
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=reads) as read_mock,
+            mock.patch.object(api, "start_vm", return_value=False),
+        ):
+            states = [userservice.check_state() for _ in range(MAX_REFUSED_STARTS)]
+            self.assertEqual(read_mock.call_count, MAX_REFUSED_STARTS + 1)
+            states += [userservice.check_state() for _ in range(2)]
+        self.assertEqual(states, [TaskState.RUNNING] * (MAX_REFUSED_STARTS + 2))
+
+    def test_a_start_that_lands_at_the_limit_restarts_the_count(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        starting = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Always")
+        reads = [stopped] * MAX_REFUSED_STARTS + [starting, stopped, stopped]
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=reads),
+            mock.patch.object(api, "start_vm", return_value=False),
+        ):
+            states = [userservice.op_start_checker() for _ in range(MAX_REFUSED_STARTS + 1)]
+        self.assertNotIn(TaskState.ERROR, states)
+
+    def test_a_start_with_no_answer_from_the_api_is_not_counted_as_refused(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        userservice._queue = [Operation.START, Operation.FINISH]
+        checks = MAX_REFUSED_STARTS + 5
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=stopped),
+            mock.patch.object(
+                api, "start_vm", side_effect=opensh_exceptions.OpenshiftConnectionError("no answer")
+            ) as start_mock,
+        ):
+            states = [userservice.check_state() for _ in range(checks)]
+        self.assertEqual(states, [TaskState.RUNNING] * checks)
+        start_mock.assert_called_with("fixed-vm", uid="uid-fixed", retry_when_unanswered=True)
+        with userservice.storage.as_dict() as data:
+            self.assertEqual(data.get("refused_starts", 0), 0)
+
+    def test_a_stop_whose_vm_cannot_be_read_is_left_to_the_stop_checker(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        with (
+            mock.patch.object(
+                api, "get_vm_info", side_effect=opensh_exceptions.OpenshiftConnectionError("no answer")
+            ),
+            mock.patch.object(api, "stop_vm") as stop_mock,
+        ):
+            userservice.op_stop()
+        stop_mock.assert_not_called()
+
+    def test_an_executor_with_no_answer_leaves_the_start_pending(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        userservice._queue = [Operation.START, Operation.FINISH]
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=stopped),
+            mock.patch.object(
+                api, "start_vm", side_effect=opensh_exceptions.OpenshiftConnectionError("no answer")
+            ),
+        ):
+            state = userservice._execute_queue()
+        self.assertEqual(state, TaskState.RUNNING)
+        self.assertEqual(userservice._queue[0], Operation.START)
+
+    def test_an_answer_that_never_came_breaks_the_run_of_refusals(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        userservice._queue = [Operation.START, Operation.FINISH]
+        outcomes = (
+            [False] * (MAX_REFUSED_STARTS - 1)
+            + [opensh_exceptions.OpenshiftConnectionError("no answer")]
+            + [False] * 5
+        )
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=stopped),
+            mock.patch.object(api, "start_vm", side_effect=outcomes) as start_mock,
+        ):
+            states = [userservice.check_state() for _ in range(len(outcomes))]
+        self.assertEqual(states, [TaskState.RUNNING] * len(outcomes))
+        self.assertEqual(start_mock.call_count, len(outcomes))
+
+    def test_an_unanswered_read_breaks_the_run_of_refusals(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        down = opensh_exceptions.OpenshiftConnectionError("no answer")
+        reads = [stopped] * (MAX_REFUSED_STARTS - 1) + [down] + [stopped] * 5
+        userservice._queue = [Operation.START, Operation.FINISH]
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=reads),
+            mock.patch.object(api, "start_vm", return_value=False),
+        ):
+            states = [userservice.check_state() for _ in range(len(reads))]
+        self.assertEqual(states, [TaskState.RUNNING] * len(reads))
+
+    def test_an_unanswered_read_at_the_limit_breaks_the_run_of_refusals(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        down = opensh_exceptions.OpenshiftConnectionError("no answer")
+        reads = [stopped] * MAX_REFUSED_STARTS + [down] + [stopped] * 5
+        userservice._queue = [Operation.START, Operation.FINISH]
+        checks = MAX_REFUSED_STARTS + 5
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=reads),
+            mock.patch.object(api, "start_vm", return_value=False),
+        ):
+            states = [userservice.check_state() for _ in range(checks)]
+        self.assertEqual(states, [TaskState.RUNNING] * checks)
+
+    def test_a_vm_still_stopping_at_the_limit_restarts_the_run(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        stopping = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPING, run_strategy="Halted")
+        reads = [stopped] * MAX_REFUSED_STARTS + [stopping, stopped, stopped]
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=reads),
+            mock.patch.object(api, "start_vm", return_value=False),
+        ):
+            states = [userservice.op_start_checker() for _ in range(MAX_REFUSED_STARTS + 1)]
+        self.assertEqual(states, [TaskState.RUNNING] * (MAX_REFUSED_STARTS + 1))
+
+    def test_a_start_already_set_to_always_is_not_sent_again(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        starting = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Always")
+        reads = [stopped] * (MAX_REFUSED_STARTS - 2) + [starting] + [stopped] * 3
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=reads),
+            mock.patch.object(api, "start_vm", return_value=False) as start_mock,
+        ):
+            states = [userservice.op_start_checker() for _ in range(len(reads))]
+        self.assertEqual(states, [TaskState.RUNNING] * len(reads))
+        self.assertEqual(start_mock.call_count, len(reads) - 1)
+
+    def test_a_vm_gone_at_the_limit_fails_the_start(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        reads = [stopped] * MAX_REFUSED_STARTS + [opensh_exceptions.OpenshiftNotFoundError("gone")]
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=reads),
+            mock.patch.object(api, "start_vm", return_value=False),
+        ):
+            for _ in range(MAX_REFUSED_STARTS - 1):
+                userservice.op_start_checker()
+            with self.assertRaises(opensh_exceptions.OpenshiftNotFoundError):
+                userservice.op_start_checker()
+
+    def test_an_auth_error_fails_a_pending_start_at_once(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=opensh_exceptions.OpenshiftAuthError("expired")),
+            mock.patch.object(api, "start_vm", return_value=False),
+            self.assertRaises(opensh_exceptions.OpenshiftAuthError),
+        ):
+            userservice.op_start_checker()
+
+    def test_a_vm_gone_fails_a_pending_start_at_once(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=opensh_exceptions.OpenshiftNotFoundError("gone")),
+            mock.patch.object(api, "start_vm", return_value=False),
+            self.assertRaises(opensh_exceptions.OpenshiftNotFoundError),
+        ):
+            userservice.op_start_checker()
+
+    def test_a_connection_that_stays_down_keeps_the_start_pending(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        down = opensh_exceptions.OpenshiftConnectionError("connection refused")
+        userservice._queue = [Operation.START, Operation.FINISH]
+        checks = 10
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=[down] * checks),
+            mock.patch.object(api, "start_vm", return_value=False) as start_mock,
+        ):
+            states = [userservice.check_state() for _ in range(checks)]
+        self.assertEqual(states, [TaskState.RUNNING] * checks)
+        start_mock.assert_not_called()
+
+    def test_create_does_not_name_a_vm_that_is_gone(self) -> None:
+        userservice = fixtures.create_userservice_fixed()
+        userservice._vmid = "uid-fixed"
+        service = userservice.service()
+        api = service.provider().api
+        with (
+            mock.patch.object(service, "get_mac", return_value="00:11:22:33:44:55"),
+            mock.patch.object(api, "list_vms", return_value=[]),
+            self.assertRaises(opensh_exceptions.OpenshiftNotFoundError),
+        ):
+            userservice.op_create()
+
+    def test_op_stop_refuses_a_vm_with_another_uid(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-other")
+        vm_mock.status.is_off.return_value = False
+        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
+            with (
+                mock.patch.object(api, "stop_vm") as stop_mock,
+                self.assertRaises(opensh_exceptions.OpenshiftNotFoundError),
+            ):
+                userservice.op_stop()
+            stop_mock.assert_not_called()
+
+    def test_op_start_checker_errors_on_failures_that_do_not_clear(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        for status in (opensh_types.State.ERROR_PVC_NOT_FOUND, opensh_types.State.DATA_VOLUME_ERROR):
+            with self.subTest(status=status):
+                vm_mock = mock.Mock(uid="uid-fixed", status=status)
+                with (
+                    mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+                    mock.patch.object(userservice, "error", return_value=TaskState.ERROR) as error,
+                ):
+                    self.assertEqual(userservice.op_start_checker(), TaskState.ERROR)
+                error.assert_called_once()
+
+    def test_op_start_checker_keeps_waiting_on_failures_that_clear(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        for status in (
+            opensh_types.State.ERROR_UNSCHEDULABLE,
+            opensh_types.State.ERR_IMAGE_PULL,
+            opensh_types.State.IMAGE_PULL_BACK_OFF,
+            opensh_types.State.CRASH_LOOP_BACK_OFF,
+        ):
+            with self.subTest(status=status):
+                vm_mock = mock.Mock(uid="uid-fixed", status=status)
+                with (
+                    mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+                    mock.patch.object(userservice, "error") as error,
+                ):
+                    self.assertEqual(userservice.op_start_checker(), TaskState.RUNNING)
+                error.assert_not_called()
+
+    def test_op_stop_checker_keeps_waiting_on_start_failures(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        for status in (
+            opensh_types.State.CRASH_LOOP_BACK_OFF,
+            opensh_types.State.ERROR_UNSCHEDULABLE,
+            opensh_types.State.ERROR_PVC_NOT_FOUND,
+            opensh_types.State.DATA_VOLUME_ERROR,
+        ):
+            with self.subTest(status=status):
+                vm_mock = mock.Mock(uid="uid-fixed", status=status)
+                with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
+                    self.assertEqual(userservice.op_stop_checker(), TaskState.RUNNING)
+
+    def test_op_start_waits_while_the_vm_stops_and_starts_it_once_stopped(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPING)
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm", return_value=True) as start_mock,
+        ):
+            userservice.op_start()
+            self.assertEqual(userservice.op_start_checker(), TaskState.RUNNING)
+            start_mock.assert_not_called()
+
+            vm_mock.status = opensh_types.State.STOPPED
+            self.assertEqual(userservice.op_start_checker(), TaskState.RUNNING)
+            start_mock.assert_called_once_with("fixed-vm", uid="uid-fixed", retry_when_unanswered=True)
+
+    def test_op_start_checker_refuses_a_vm_with_another_uid(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-other", status=opensh_types.State.STOPPED)
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm") as start_mock,
+            self.assertRaises(opensh_exceptions.OpenshiftNotFoundError),
+        ):
+            userservice.op_start_checker()
+        start_mock.assert_not_called()
+
+    def test_op_stop_checker_refuses_a_vm_with_another_uid(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-other", status=opensh_types.State.STOPPED)
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            self.assertRaises(opensh_exceptions.OpenshiftNotFoundError),
+        ):
+            userservice.op_stop_checker()
+
+    def test_op_stop_does_not_fail_when_the_stop_is_refused(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(uid="uid-fixed", status=opensh_types.State.RUNNING)
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "stop_vm", return_value=False) as stop_mock,
+        ):
+            userservice.op_stop()
+            state = userservice.op_stop_checker()
+        stop_mock.assert_called_once()
+        self.assertEqual(state, TaskState.RUNNING)
+
+    def test_operations_without_an_assigned_vm_make_no_api_call(self) -> None:
+        for name, vmid in (("", "uid-fixed"), ("fixed-vm", "")):
+            userservice = self._create_userservice_fixed()
+            userservice._name, userservice._vmid = name, vmid
+            api = userservice.service().provider().api
+            with mock.patch.object(api, "get_vm_info") as get_mock:
+                for operation in (
+                    userservice.op_start,
+                    userservice.op_stop,
+                    userservice.op_start_checker,
+                    userservice.op_stop_checker,
+                ):
+                    with (
+                        self.subTest(name=name, vmid=vmid, operation=operation.__name__),
+                        self.assertRaises(opensh_exceptions.OpenshiftNotFoundError),
+                    ):
+                        operation()
+            get_mock.assert_not_called()
+
+    def test_op_stop_checker_finishes_a_halted_vm_whose_data_volume_failed(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        vm_mock = mock.Mock(
+            uid="uid-fixed",
+            status=opensh_types.State.DATA_VOLUME_ERROR,
+            run_strategy="Halted",
+            has_instance=False,
+        )
+        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
+            self.assertEqual(userservice.op_stop_checker(), TaskState.FINISHED)
+
+    def test_op_stop_checker_waits_for_a_data_volume_failed_vm_that_is_not_halted(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        for run_strategy, has_instance in (("Halted", True), ("Always", False)):
+            with self.subTest(run_strategy=run_strategy, has_instance=has_instance):
+                vm_mock = mock.Mock(
+                    uid="uid-fixed",
+                    status=opensh_types.State.DATA_VOLUME_ERROR,
+                    run_strategy=run_strategy,
+                    has_instance=has_instance,
+                )
+                with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
+                    self.assertEqual(userservice.op_stop_checker(), TaskState.RUNNING)
+
+    def test_op_stop_checker_reads_whether_the_instance_exists(self) -> None:
+        for instance_exists, expected in ((True, TaskState.RUNNING), (False, TaskState.FINISHED)):
+            with self.subTest(instance_exists=instance_exists):
+                userservice = self._create_userservice_fixed()
+                api = userservice.service().provider().api
+                vm_obj = {
+                    "metadata": {"name": "fixed-vm", "uid": "uid-fixed"},
+                    "spec": {"runStrategy": "Halted"},
+                    "status": {"printableStatus": "DataVolumeError"},
+                }
+
+                def request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+                    if not path.endswith("/virtualmachineinstances/fixed-vm"):
+                        return vm_obj
+                    if instance_exists:
+                        return {"metadata": {"name": "fixed-vm"}}
+                    raise opensh_exceptions.OpenshiftNotFoundError(path)
+
+                with mock.patch.object(api, "do_request", side_effect=request):
+                    self.assertEqual(userservice.op_stop_checker(), expected)

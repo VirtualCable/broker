@@ -26,10 +26,12 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import collections.abc
 import logging
+import re
 import typing
 import urllib.parse
 
@@ -48,6 +50,62 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 def cache_key_helper(obj: "OpenshiftClient") -> str:
     return obj.cache_key()
+
+
+_DNS_LABEL: typing.Final[re.Pattern[str]] = re.compile(r"[a-z]([-a-z0-9]{0,61}[a-z0-9])?")
+
+# The API answered and refused the request. Any other OpenshiftError means the API gave no answer
+_REFUSALS: typing.Final[tuple[type[exceptions.OpenshiftError], ...]] = (
+    exceptions.OpenshiftRefusedError,
+    exceptions.OpenshiftAuthError,
+    exceptions.OpenshiftPermissionError,
+    exceptions.OpenshiftNotFoundError,
+)
+
+
+def _is_refusal(error: Exception) -> bool:
+    # An OAuth server that fails has not answered the request
+    return isinstance(error, _REFUSALS) and not isinstance(error, exceptions.OpenshiftOAuthUnavailableError)
+
+
+def _raise_if_unanswered(error: Exception, retry_when_unanswered: bool) -> None:
+    """
+    With retry_when_unanswered, a request the API gave no answer to raises a retryable connection error,
+    so the caller waits for the API instead of taking the silence for a refusal.
+    """
+    if retry_when_unanswered and isinstance(error, exceptions.OpenshiftError) and not _is_refusal(error):
+        raise exceptions.OpenshiftConnectionError(f"The API gave no answer ({type(error).__name__})") from None
+
+
+def _has_run_strategy(vm_obj: dict[str, typing.Any], uid: str | None, run_strategy: str) -> bool:
+    same_vm = (vm_obj.get("metadata") or {}).get("uid") == uid
+    return same_vm and vm_obj["spec"].get("runStrategy") == run_strategy
+
+
+def _is_kubevirt_api_version(api_version: typing.Any) -> bool:
+    if not isinstance(api_version, str):
+        return False
+    group, slash, version = api_version.partition("/")
+    return group == "kubevirt.io" and bool(slash) and _DNS_LABEL.fullmatch(version) is not None
+
+
+def _controlled_by(instance: typing.Any, vm_name: str, uid: str) -> bool:
+    """
+    KubeVirt sets the VM as the controller of the instances it starts.
+    """
+    metadata = instance.get("metadata") if isinstance(instance, dict) else None
+    references = metadata.get("ownerReferences") if isinstance(metadata, dict) else None
+    if not vm_name or not uid or not isinstance(references, list):
+        return False
+    return any(
+        isinstance(ref, dict)
+        and ref.get("controller") is True
+        and _is_kubevirt_api_version(ref.get("apiVersion"))
+        and ref.get("kind") == "VirtualMachine"
+        and ref.get("name") == vm_name
+        and ref.get("uid") == uid
+        for ref in references
+    )
 
 
 class OpenshiftClient:
@@ -109,20 +167,26 @@ class OpenshiftClient:
                 allow_redirects=False,
             )
             if r.status_code not in (301, 302, 303, 307, 308):
-                raise exceptions.OpenshiftAuthError(f"Unexpected response status while fetching token: {r.status_code}")
+                message = f"Unexpected response status while fetching token: {r.status_code}"
+                # A 401 or 403 rejects the credentials; any other status means the OAuth server did not serve a token
+                if r.status_code in (401, 403):
+                    raise exceptions.OpenshiftAuthError(message)
+                raise exceptions.OpenshiftOAuthUnavailableError(message)
             location = r.headers.get("Location", "")
-            logger.debug("Location header: %s", location)
             parsed = urllib.parse.urlparse(location)
             params = urllib.parse.parse_qs(parsed.fragment) or urllib.parse.parse_qs(parsed.query)
             token = params.get("access_token", [None])[0]
             if not token:
-                raise exceptions.OpenshiftAuthError("access_token not found in redirect Location")
+                raise exceptions.OpenshiftOAuthUnavailableError("access_token not found in redirect Location")
             return token
         except exceptions.OpenshiftError:
             raise
         except Exception as ex:
-            logger.error("Could not obtain token: %s", ex)
-            raise exceptions.OpenshiftConnectionError(str(ex))
+            # Same as do_request: the text of a request error can carry the URL it was sent to
+            logger.error("Could not obtain token (%s)", type(ex).__name__)
+            raise exceptions.OpenshiftConnectionError(
+                f"Cannot get the token from the API ({type(ex).__name__})"
+            ) from None
 
     def connect(self, force: bool = False) -> requests.Session:
         # Note: Every access to a Openshit isntantiates this class again
@@ -153,12 +217,12 @@ class OpenshiftClient:
         data: typing.Any = None,
         check_for_success: bool = False,
     ) -> typing.Any:
+        # The body is not logged: VM manifests can carry cloud-init secrets
         logger.debug(
-            "Requesting %s %s with parameters %s and data %s",
+            "Requesting %s %s with parameters %s",
             method.upper(),
             path,
             parameters,
-            data,
         )
         try:
             match method:
@@ -182,15 +246,19 @@ class OpenshiftClient:
                 case "DELETE":
                     response = self.session.delete(
                         self.get_api_url(path, *parameters),
+                        json=data,
                         timeout=self._timeout,
                     )
                 case _:
                     raise ValueError(f"Unsupported HTTP method: {method}")
+        # The text of a request error can carry the URL it was sent to: only the class name goes on, with no chain
         except requests.ConnectionError as e:
-            raise exceptions.OpenshiftConnectionError(str(e))
+            raise exceptions.OpenshiftConnectionError(
+                f"Cannot connect to the API ({type(e).__name__})"
+            ) from None
         except requests.RequestException as e:
-            raise exceptions.OpenshiftError(f"Error during request: {e!s}")
-        logger.debug("Request result to %s: %s -- %s", path, response.status_code, response.content[:64])
+            raise exceptions.OpenshiftError(f"Error during request ({type(e).__name__})") from None
+        logger.debug("Request result to %s: %s", path, response.status_code)
 
         if not response.ok:
             if response.status_code == 401:
@@ -209,16 +277,22 @@ class OpenshiftClient:
                 logger.debug("Resource not found: %s", path)
                 raise exceptions.OpenshiftNotFoundError(f"Resource not found: {path}")
 
-            error_message = f"Error on request {method.upper()} {path}: {response.status_code} - {response.content.decode('utf8')[:128]}"
+            # Error bodies can echo a manifest with cloud-init secrets: neither logged nor returned
+            error_message = f"Error on request {method.upper()} {path}: {response.status_code}"
             logger.debug(error_message)
+            if response.status_code == 409:
+                raise exceptions.OpenshiftConflictError(error_message)
+            # Timeouts and throttling are transient: the API did not refuse the request
+            if 400 <= response.status_code < 500 and response.status_code not in (408, 429):
+                raise exceptions.OpenshiftRefusedError(error_message)
             raise exceptions.OpenshiftError(error_message)
 
         try:
             data = response.json()
         except Exception as e:
-            error_message = f"Error parsing JSON response from {method.upper()} {path}: {e!s}"
+            error_message = f"Error parsing JSON response from {method.upper()} {path} ({type(e).__name__})"
             logger.debug(error_message)
-            raise exceptions.OpenshiftError(error_message)
+            raise exceptions.OpenshiftError(error_message) from None
 
         if check_for_success and not data.get("success", False):
             error_message = f"Error on request {method.upper()} {path}: {data.get('error', 'Unknown error')}"
@@ -299,23 +373,24 @@ class OpenshiftClient:
         # logger.debug(f"VM info for '{vm_name}': {response}")
         return types.VM.from_dict(response)
 
-    def get_vm_interfaces(self, vm_name: str) -> list[types.Interface]:
+    def get_vm_interfaces(self, vm_name: str, uid: str | None = None) -> list[types.Interface]:
         """
         Get the interfaces of a VM by name.
+        With uid, the instance must be controlled by the VM with that UID: names can be reused by new VMs.
         Returns a list of Interface objects.
         """
         try:
-            interfaces = (
-                self.do_request(
-                    "GET",
-                    f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachineinstances/{vm_name}",
-                )
-                .get("status", {})
-                .get("interfaces", [])
+            instance = self.do_request(
+                "GET",
+                f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachineinstances/{vm_name}",
             )
         except exceptions.OpenshiftNotFoundError:
             return []  # If the VMInstance is not found, return an empty list
 
+        if uid is not None and not _controlled_by(instance, vm_name, uid):
+            raise exceptions.OpenshiftNotFoundError(f"The instance of VM {vm_name} is not from {uid}")
+
+        interfaces = instance.get("status", {}).get("interfaces", [])
         return [types.Interface.from_dict(iface) for iface in interfaces]
 
     def get_vm_pvc_or_dv_name(self, vm_name: str) -> tuple[str, str]:
@@ -595,68 +670,157 @@ class OpenshiftClient:
             if pvs_resp.get("items", []):
                 for pv in pvs_resp.get("items", []):
                     claim_ref = pv.get("spec", {}).get("claimRef", {})
+                    # Retain volumes keep their data on purpose, so only Delete-policy volumes are removed here
                     if (
                         claim_ref.get("name") == f"{vm_name}-disk"
                         and claim_ref.get("namespace") == self._namespace
                         and pv.get("status", {}).get("phase") == "Released"
+                        and pv.get("spec", {}).get("persistentVolumeReclaimPolicy") == "Delete"
                     ):
-                        pv_name = pv.get("metadata", {}).get("name")
-                        pv_path = f"/api/v1/persistentvolumes/{pv_name}"
+                        metadata = pv.get("metadata", {})
+                        pv_name = metadata.get("name")
+                        uid, version = metadata.get("uid"), metadata.get("resourceVersion")
+                        if not pv_name or not uid or not version:
+                            logger.warning(f"PV {pv_name} has no name, uid or resourceVersion, not deleting it")
+                            continue
+                        # Only the listed version is deleted: the API refuses it if the volume changed
+                        delete_options = {
+                            "apiVersion": "v1",
+                            "kind": "DeleteOptions",
+                            "preconditions": {"uid": uid, "resourceVersion": version},
+                        }
                         try:
-                            self.do_request("DELETE", pv_path)
+                            self.do_request(
+                                "DELETE", f"/api/v1/persistentvolumes/{pv_name}", data=delete_options
+                            )
                         except oshift_exceptions.OpenshiftNotFoundError:
                             logger.info(f"PV {pv_name} not found when deleting, treating as already deleted.")
+                        except oshift_exceptions.OpenshiftError as e:
+                            logger.warning(f"PV {pv_name} was not deleted: {e}")
         except Exception as e:
             logger.warning(f"Could not delete associated PV for VM {vm_name}: {e}")
 
         return True
 
-    def start_vm(self, vm_name: str) -> bool:
+    def _set_run_strategy(
+        self, vm_name: str, run_strategy: str, uid: str | None, *, retry_when_unanswered: bool = False
+    ) -> bool:
+        """
+        Sets runStrategy of a VM. With uid, only the VM that still has that UID is changed.
+        A refused write means the VM changed after it was read: it is read again, and the write is skipped
+        if the strategy is already set, or sent again otherwise.
+        Returns True if the VM has the requested strategy, else False.
+        """
+        path = f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachines/{vm_name}"
+        pinned_uid = uid
+        for _ in range(consts.MAX_UPDATE_ATTEMPTS):
+            try:
+                vm_obj = self._read_vm(path)
+                current_uid = (vm_obj.get("metadata") or {}).get("uid")
+                current_strategy = vm_obj["spec"].get("runStrategy")
+            except Exception as e:
+                _raise_if_unanswered(e, retry_when_unanswered)
+                logger.error(f"Could not get source VM: {e}")
+                return False
+            # Without a UID from the caller, the first read decides which VM is changed
+            if not current_uid or (pinned_uid is not None and current_uid != pinned_uid):
+                logger.error(f"VM {vm_name} has no UID or is not the VM that was read, not changing it")
+                return False
+            pinned_uid = current_uid
+            if current_strategy == run_strategy:
+                return True
+
+            # The legacy spec.running cannot be sent together with runStrategy
+            vm_obj["spec"].pop("running", None)
+            vm_obj["spec"]["runStrategy"] = run_strategy
+            try:
+                self._request_vm("PUT", path, data=vm_obj)
+                logger.info(f"VM {vm_name} runStrategy set to {run_strategy}")
+                return True
+            except exceptions.OpenshiftConflictError:
+                continue
+            except Exception as e:
+                _raise_if_unanswered(e, retry_when_unanswered)
+                logger.info(f"Error setting runStrategy {run_strategy} on VM {vm_name}: {e}")
+                if retry_when_unanswered and _is_refusal(e):
+                    # A refused write did not land, so there is nothing to read back
+                    return False
+                return self._write_landed(path, pinned_uid, run_strategy, retry_when_unanswered)
+
+        try:
+            vm_obj = self._read_vm(path)
+        except Exception as e:
+            # A refused read is a refusal, as in the loop: only the same VM read without the strategy is contention
+            logger.error("Could not read VM %s after the conflicts (%s)", vm_name, type(e).__name__)
+            _raise_if_unanswered(e, retry_when_unanswered)
+            return False
+        if _has_run_strategy(vm_obj, pinned_uid, run_strategy):
+            return True
+        if (vm_obj.get("metadata") or {}).get("uid") != pinned_uid:
+            logger.error(f"VM {vm_name} is not the VM that was read, not changing it")
+            return False
+        logger.error(f"VM {vm_name} kept changing, runStrategy {run_strategy} not set")
+        if retry_when_unanswered:
+            raise exceptions.OpenshiftConnectionError(f"VM {vm_name} kept changing")
+        return False
+
+    def _request_vm(
+        self, method: typing.Literal["GET", "PUT"], path: str, data: dict[str, typing.Any] | None = None
+    ) -> typing.Any:
+        """
+        A failure outside requests gives no readable answer: it is an OpenshiftError with no text, so a fixed
+        start does not take it for a refusal.
+        """
+        try:
+            return self.do_request(method, path, data=data)
+        except exceptions.OpenshiftError:
+            raise
+        except Exception as e:
+            raise exceptions.OpenshiftError(f"Error during request ({type(e).__name__})") from None
+
+    def _read_vm(self, path: str) -> dict[str, typing.Any]:
+        """
+        Reads a VM. An answer without a spec or a uid is an error of the answer, not a VM with no runStrategy.
+        """
+        vm_obj = self._request_vm("GET", path)
+        if not isinstance(vm_obj, dict) or not isinstance(vm_obj.get("spec"), dict):
+            raise exceptions.OpenshiftError(f"The answer for {path} is not a VM")
+        metadata = vm_obj.get("metadata") or {}
+        uid = metadata.get("uid") if isinstance(metadata, dict) else None
+        if not isinstance(uid, str) or not uid:
+            raise exceptions.OpenshiftError(f"The answer for {path} has no VM uid")
+        return vm_obj
+
+    def _write_landed(self, path: str, uid: str | None, run_strategy: str, retry_when_unanswered: bool) -> bool:
+        """
+        A write can lose its answer, or be refused by a conflict that another writer resolved to the same
+        strategy: the VM is read again to check whether it has the requested strategy.
+        """
+        try:
+            return _has_run_strategy(self._read_vm(path), uid, run_strategy)
+        except Exception as e:
+            _raise_if_unanswered(e, retry_when_unanswered)
+            return False
+
+    def start_vm(self, vm_name: str, uid: str | None = None, *, retry_when_unanswered: bool = False) -> bool:
         """
         Start a VM by name.
+        With uid, only a VM that still has that UID is started (names can be reused by new VMs).
+        With retry_when_unanswered, an API that gives no answer raises OpenshiftConnectionError instead of
+        returning False, which is left for refusals.
         Returns True if the VM was started successfully, else False.
         """
+        return self._set_run_strategy(vm_name, "Always", uid, retry_when_unanswered=retry_when_unanswered)
 
-        # Get Vm info
-        path = f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachines/{vm_name}"
-        try:
-            vm_obj = self.do_request("GET", path)
-        except Exception as e:
-            logger.error(f"Could not get source VM: {e}")
-            return False
-
-        # Update runStrategy to Always
-        vm_obj["spec"]["runStrategy"] = "Always"
-        try:
-            self.do_request("PUT", path, data=vm_obj)
-            logger.info(f"VM {vm_name} will be started.")
-            return True
-        except Exception as e:
-            logger.info(f"Error starting VM {vm_name}: {e}")
-            return False
-
-    def stop_vm(self, vm_name: str) -> bool:
+    def stop_vm(self, vm_name: str, uid: str | None = None, *, retry_when_unanswered: bool = False) -> bool:
         """
         Stop a VM by name.
+        With uid, only a VM that still has that UID is stopped (names can be reused by new VMs).
+        With retry_when_unanswered, an API that gives no answer raises OpenshiftConnectionError instead of
+        returning False, which is left for refusals.
         Returns True if the VM was stopped successfully, else False.
         """
-        # Get Vm info
-        path = f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachines/{vm_name}"
-        try:
-            vm_obj = self.do_request("GET", path)
-        except Exception as e:
-            logger.error(f"Could not get source VM: {e}")
-            return False
-
-        # Update runStrategy to Halted
-        vm_obj["spec"]["runStrategy"] = "Halted"
-        try:
-            self.do_request("PUT", path, data=vm_obj)
-            logger.info(f"VM {vm_name} will be stopped.")
-            return True
-        except Exception as e:
-            logger.info(f"Error starting VM {vm_name}: {e}")
-            return False
+        return self._set_run_strategy(vm_name, "Halted", uid, retry_when_unanswered=retry_when_unanswered)
 
     def copy_vm_same_size(self, source_vm_name: str, new_vm_name: str, storage_class: str) -> None:
         """

@@ -26,12 +26,14 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import collections.abc
 import logging
 import typing
 
+from django.utils.translation import gettext
 from django.utils.translation import gettext_noop as _
 
 from uds.core import exceptions
@@ -43,12 +45,15 @@ from .deployment_fixed import OpenshiftUserServiceFixed
 
 # Not imported at runtime, just for type checking
 if typing.TYPE_CHECKING:
+    from uds import models
+    from uds.core import services
     from uds.core.services.generics.fixed.userservice import FixedUserService
 
     from .openshift import client
     from .provider import OpenshiftProvider
 
 from .openshift import exceptions as oshift_exceptions
+from .openshift import types as openshift_types
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -100,8 +105,6 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
     def api(self) -> "client.OpenshiftClient":
         return self.provider().api
 
-    # Uses default FixedService.initialize
-
     @typing.override
     def init_gui(self) -> None:
         """
@@ -113,9 +116,29 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
             [
                 gui.choice_item(machine.uid, f"{machine.name} ({machine.namespace})")
                 for machine in self.provider().api.list_vms()
-                if machine.is_usable() and not machine.name.startswith("UDS-")
+                if machine.is_selectable() and not machine.is_uds_managed()
             ]
         )
+
+    @typing.override
+    def assign_from_assignables(
+        self, assignable_id: str, user: "models.User", userservice_instance: "services.UserService"
+    ) -> types.states.TaskState:
+        """
+        Reserves the machine for a manual assignment. A failed assignment gives it back only when the
+        user service no longer holds it: if the cleanup failed, the machine stays with the user service.
+        The cleanup reads the storage again and cannot see a reservation that is still held in memory.
+        """
+        fixed_instance = typing.cast("FixedUserService", userservice_instance)
+        machines = self._get_machines_field()
+        with self._assigned_access() as assigned_vms:
+            if assignable_id not in assigned_vms and assignable_id in machines.as_list():
+                assigned_vms.add(assignable_id)
+                state = fixed_instance.assign(assignable_id)
+                if state == types.states.TaskState.ERROR and not fixed_instance._vmid:
+                    assigned_vms.discard(assignable_id)
+                return state
+        return fixed_instance.error(f"{assignable_id} not available!")
 
     @typing.override
     def provider(self) -> "OpenshiftProvider":
@@ -136,10 +159,11 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
         """
         Enumerates the assignable machines.
         """
+        # Keyed by UID, the identifier stored in the pool. The name is only the label
         servers = {
-            server.name: server.name
+            server.uid: server.name
             for server in self.api.list_vms()
-            if not server.name.startswith("uds-") and server.is_usable()
+            if not server.is_uds_managed() and server.is_selectable()
         }
 
         with self._assigned_access() as assigned_servers:
@@ -161,8 +185,7 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
                 for checking_vmid in self.sorted_assignables_list():
                     if checking_vmid not in assigned:  # Not already assigned
                         try:
-                            # Invoke to check it exists, do not need to store the result
-                            self.api.get_vm_info(checking_vmid)  # Will raise OpenshiftDoesNotExists if not found
+                            self._vm_info(checking_vmid)
                             found_vmid = checking_vmid
                             break
                         except Exception:  # Notifies on log, but skipt it
@@ -181,9 +204,25 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
             raise exceptions.services.generics.FatalError("No machine available for assignment")
 
         if not found_vmid:
+            if self._stored_by_name():
+                raise exceptions.services.generics.FatalError(
+                    "Machines stored by name cannot be assigned, select them again in the service configuration"
+                )
             raise exceptions.services.generics.FatalError("All machines from the assignables list are already assigned")
 
         return found_vmid
+
+    def _stored_by_name(self) -> bool:
+        """
+        Machines saved as VM names (old form values) cannot be assigned: they must be selected again.
+        """
+        try:
+            vms = self.api.list_vms()
+        except oshift_exceptions.OpenshiftError:
+            return False
+        uids = {vm.uid for vm in vms}
+        names = {vm.name for vm in vms}
+        return any(vmid in names and vmid not in uids for vmid in self.machines.as_list())
 
     @typing.override
     def snapshot_recovery(self, userservice_instance: "FixedUserService") -> None:
@@ -191,12 +230,21 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
         In fact, we do not support snaphots, but will use this to stop machine after logout if requested
         """
         if self.on_logout.value == "stop":
-            name = userservice_instance._name
-            vmi_info = self.api.get_vm_info(name)
-            if vmi_info and vmi_info.is_running():
+            try:
+                vm = self._vm_info(userservice_instance._vmid)
+            except oshift_exceptions.OpenshiftNotFoundError:
+                return  # Gone, or its name now belongs to another VM: nothing to stop
+            if vm.is_running():
                 userservice_instance._queue.insert(0, types.services.Operation.NOP)
                 userservice_instance._queue.insert(1, types.services.Operation.SHUTDOWN)
-                self.do_log(types.log.LogLevel.INFO, f"Stopping machine {name} after logout")
+                self.do_log(types.log.LogLevel.INFO, f"Stopping machine {vm.name} after logout")
+
+    @typing.override
+    def is_ready(self, vmid: str) -> bool:
+        """
+        A machine is ready when it exists and runs. A stopped one is not ready, so the assignation starts it.
+        """
+        return self._vm_info(vmid).is_running()
 
     # Utility
     def sanitized_name(self, name: str) -> str:
@@ -216,7 +264,7 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
         Returns the IP address of the machine.
         If cannot be obtained, raises an exception.
         """
-        interfaces = self.api.get_vm_interfaces(vmid)
+        interfaces = self.api.get_vm_interfaces(self._vm_info(vmid).name, uid=vmid)
         if interfaces and interfaces[0].ip_address:
             logger.info(f"IP address found: {interfaces[0].ip_address}")
             return interfaces[0].ip_address
@@ -228,23 +276,56 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
         Returns the MAC address of the machine.
         If cannot be obtained, raises an exception.
         """
-        interfaces = self.api.get_vm_interfaces(vmid)
+        interfaces = self.api.get_vm_interfaces(self._vm_info(vmid).name, uid=vmid)
         if interfaces and interfaces[0].mac_address:
             logger.info(f"MAC address found: {interfaces[0].mac_address}")
             return interfaces[0].mac_address
         return ""
 
     @typing.override
+    def initialize(self, values: "types.core.ValuesType") -> None:
+        """
+        The machines still held by a user service are named here, not through get_name: a machine saved by name
+        has no UID to look up, and get_name raises for it. This check runs before the generic one.
+        """
+        if values and self.machines.value:
+            with self._assigned_access() as assigned_vms:
+                removed_assigned = assigned_vms - set(self.machines.as_list())
+            if removed_assigned:
+                raise exceptions.ui.ValidationError(
+                    gettext("Cannot remove machines with assigned services: {}").format(
+                        ", ".join(self._name_of(m) or m for m in sorted(removed_assigned))
+                    )
+                )
+        super().initialize(values)
+
+    def _name_of(self, vmid: str) -> str:
+        """
+        The name of the VM with this UID, or an empty string if no VM has it.
+        """
+        return next((vm.name for vm in self.api.list_vms() if vm.uid == vmid), "")
+
+    @typing.override
     def get_name(self, vmid: str) -> str:
         """
-        Returns the name of the machine.
+        Returns the name of the VM with this UID. Raises NotFound if no VM has it.
         """
-        vms = self.api.list_vms()
-        # get vm name by vmuid
-        for vm in vms:
-            if vm.uid == vmid:
-                return vm.name
-        raise oshift_exceptions.OpenshiftNotFoundError(f"No VM found for VM ID {vmid}")
+        name = self._name_of(vmid)
+        if not name:
+            raise oshift_exceptions.OpenshiftNotFoundError(f"No VM found for VM ID {vmid}")
+        return name
+
+    def _vm_info(self, vmid: str) -> openshift_types.VM:
+        """
+        The VM with this UID. A deleted VM can leave its name to a new one, so the UID decides which VM it is.
+        """
+        if not vmid:
+            raise oshift_exceptions.OpenshiftNotFoundError("No VM ID")
+        name = self.get_name(vmid)
+        vm = self.api.get_vm_info(name)
+        if vm is None or vm.uid != vmid:
+            raise oshift_exceptions.OpenshiftNotFoundError(f"No VM found for VM ID {vmid}")
+        return vm
 
     @typing.override
     def remove_and_free(self, vmid: str) -> types.states.TaskState:
@@ -254,7 +335,9 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
         """
         try:
             with self._assigned_access() as assigned:
-                assigned.remove(vmid)
+                # An error cleanup after a logout can release the machine again: that is not an error
+                if vmid in assigned:
+                    assigned.remove(vmid)
             return types.states.TaskState.FINISHED
         except oshift_exceptions.OpenshiftNotFoundError:
             logger.info(f"VM {vmid} not found when trying to remove and free, considering as deleted.")

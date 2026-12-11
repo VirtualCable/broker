@@ -6,10 +6,12 @@
 # are permitted provided that the following conditions are met:
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 Reorganizado y corregido por GitHub Copilot
 """
 
 import contextlib
+import copy
 import typing
 
 from unittest import mock
@@ -67,6 +69,25 @@ class TestOpenshiftService(UDSTransactionTestCase):
         with mock.patch.object(service.template, "set_choices") as set_choices_mock:
             service.init_gui()
             set_choices_mock.assert_called()
+        provider_ctx.__exit__(None, None, None)
+
+    def test_init_gui_leaves_out_the_vms_uds_names(self) -> None:
+        """
+        Publications (uds-pub-*) and clones (basename plus sequence) are not offered as templates.
+        """
+        service, provider, provider_ctx = self._create_service_with_provider()
+        api = typing.cast(mock.MagicMock, provider.api)
+        publication = copy.deepcopy(fixtures.VMS[2])
+        publication.name = "uds-pub-web-v1"
+        clone = copy.deepcopy(fixtures.VMS[3])
+        clone.name = "udsqzk00001"
+        api.list_vms.return_value = [publication, clone, *fixtures.VMS]
+        with mock.patch.object(service.template, "set_choices") as set_choices_mock:
+            service.init_gui()
+        offered = [choice.id for choice in set_choices_mock.call_args.args[0]]
+        self.assertNotIn("uds-pub-web-v1", offered)
+        self.assertNotIn("udsqzk00001", offered)
+        self.assertIn(fixtures.VMS[2].name, offered)
         provider_ctx.__exit__(None, None, None)
 
     # --- Utility and accessor methods ---
