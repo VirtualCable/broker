@@ -27,6 +27,8 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
+Author: Janier Rodríguez, jrodriguez at virtualcable dot es
 """
 
 import collections.abc
@@ -42,9 +44,12 @@ from django.db.models import F
 from django.db.models import FloatField
 from django.db.models import IntegerField
 from django.db.models import Model
+from django.db.models import OuterRef
 from django.db.models import Q
+from django.db.models import Subquery
 from django.db.models import Value
 from django.db.models import When
+from django.db.models.functions import Coalesce
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
@@ -70,6 +75,7 @@ from uds.models import Service
 from uds.models import ServicePool
 from uds.models import ServicePoolGroup
 from uds.models import User
+from uds.models import UserService
 from uds.REST.model import DetailHandler
 from uds.REST.model import ModelHandler
 from uds.REST.utils import sanitize_params
@@ -135,6 +141,24 @@ class ServicePoolItem(types.rest.BaseRestItem):
     usage: str | types.rest.NotRequired = types.rest.NotRequired.field()
 
 
+# Same label the table shows for pools without a group, so filter and order agree.
+def _pool_group_label() -> Coalesce:
+    return Coalesce(F("servicesPoolGroup__name"), Value(gettext("Default")))
+
+
+# A correlated count, not an aggregate: an OR of it with plain columns stays in WHERE.
+# Aggregates there move the whole $filter to HAVING, which MariaDB rejects.
+def _pool_userservices_count(condition: Q) -> Coalesce:
+    counted = (
+        UserService.objects.filter(condition, deployed_service=OuterRef("pk"))
+        .order_by()
+        .values("deployed_service")
+        .annotate(total=Count("pk"))
+        .values("total")
+    )
+    return Coalesce(Subquery(counted, output_field=IntegerField()), 0)
+
+
 class ServicesPools(ModelHandler[ServicePoolItem]):
     """
     Handles Services Pools REST requests
@@ -192,7 +216,14 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
         .text_column(name="parent", title=_("Parent service"))
         .text_column(name="tags", title=_("tags"), visible=False)
         .row_style(prefix="row-state-", field="state")
-        .with_filter_fields("name", "state")
+        .with_filter_fields(
+            "name",
+            "state",
+            "user_services_count",
+            "user_services_in_preparation",
+            "pool_group_name",
+            "parent",
+        )
         .build()
     )
 
@@ -302,6 +333,18 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
     )
 
     @typing.override
+    def odata_filter(self, qs: "QuerySet[typing.Any]") -> list[typing.Any]:
+        # Not model fields: alias them so $filter reaches the values the table shows.
+        if self.odata.filter:
+            qs = qs.alias(
+                user_services_count=_pool_userservices_count(~Q(state__in=State.INFO_STATES)),
+                user_services_in_preparation=_pool_userservices_count(Q(state=State.PREPARING)),
+                pool_group_name=_pool_group_label(),
+                parent=F("service__name"),
+            )
+        return super().odata_filter(qs)
+
+    @typing.override
     def apply_sort(self, qs: "QuerySet[typing.Any]") -> "list[typing.Any] | QuerySet[typing.Any]":
         if field_info := self.get_sort_field_info("user_services_count"):
             # Annotate the count
@@ -310,7 +353,7 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
             )
             _, is_descending = field_info
             order_by_field = "-valid_count" if is_descending else "valid_count"
-            return qs.order_by(order_by_field)
+            return qs.order_by(order_by_field, "pk")
         if field_info := self.get_sort_field_info("user_services_in_preparation"):
             # Annotate the count
             qs = qs.annotate(
@@ -318,15 +361,15 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
             )
             _, is_descending = field_info
             order_by_field = "-preparing_count" if is_descending else "preparing_count"
-            return qs.order_by(order_by_field)
+            return qs.order_by(order_by_field, "pk")
         if field_info := self.get_sort_field_info("pool_group_name"):
             _, is_descending = field_info
-            order_by_field = "-servicesPoolGroup__name" if is_descending else "servicesPoolGroup__name"
-            return qs.order_by(order_by_field)
+            group_label = _pool_group_label()
+            return qs.order_by(group_label.desc() if is_descending else group_label.asc(), "pk")
         if field_info := self.get_sort_field_info("parent"):
             _, is_descending = field_info
             order_by_field = "-service__name" if is_descending else "service__name"
-            return qs.order_by(order_by_field)
+            return qs.order_by(order_by_field, "pk")
 
         if field_info := self.get_sort_field_info("usage"):
             # Not perfect, but almost.. some times max comes from elsewhere, and we
@@ -351,7 +394,7 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
             )
             _, is_descending = field_info
             order_by_field = "-usage_ratio" if is_descending else "usage_ratio"
-            return qs.order_by(order_by_field)
+            return qs.order_by(order_by_field, "pk")
 
         return super().apply_sort(qs)
 

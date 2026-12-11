@@ -33,6 +33,7 @@ and relation columns are not database fields, so that fallback raises
 ``FieldError``, the list endpoint answers ``400`` and the table renders empty.
 
 Author: Janier Rodríguez, jrodriguez at virtualcable dot es
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import collections.abc
@@ -81,11 +82,24 @@ def test_table_declares_filter_fields(name: str, handler: _MasterHandler, table:
     assert table.filter_fields, f'{name} does not declare filter fields'
 
 
+# ServicesPools.odata_filter aliases these computed and relation columns onto its list
+# queryset. The bare model cannot resolve them, so the endpoint is checked for them in
+# tests/REST/methods/services_pools/test_filter_fields.py instead.
+_LIST_ALIASED_FIELDS: typing.Final[dict[str, frozenset[str]]] = {
+    'uds.REST.methods.services_pools.ServicesPools': frozenset(
+        {'user_services_count', 'user_services_in_preparation', 'pool_group_name', 'parent'}
+    ),
+}
+
+
 @pytest.mark.parametrize(('name', 'handler', 'table'), _TABLES, ids=[name for name, _, _ in _TABLES])
 def test_declared_filter_fields_are_queryable(
     name: str, handler: _MasterHandler, table: TableInfo
 ) -> None:
+    aliased = _LIST_ALIASED_FIELDS.get(name, frozenset())
     for field in table.filter_fields:
+        if field in aliased:
+            continue
         try:
             exec_query(f"contains({field}, 'x')", handler.MODEL.objects.all())
         except FieldError as e:
