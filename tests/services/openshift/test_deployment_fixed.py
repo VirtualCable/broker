@@ -696,6 +696,20 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
             self.assertEqual(userservice.op_stop_checker(), TaskState.RUNNING)
         stop_mock.assert_not_called()
 
+    def test_op_start_checker_waits_for_a_halted_vm_to_stop_before_starting_it(self) -> None:
+        userservice = self._create_userservice_fixed()
+        api = userservice.service().provider().api
+        stopping = mock.Mock(uid="uid-fixed", status=opensh_types.State.RUNNING, run_strategy="Halted")
+        stopped = mock.Mock(uid="uid-fixed", status=opensh_types.State.STOPPED, run_strategy="Halted")
+        with (
+            mock.patch.object(api, "get_vm_info", side_effect=[stopping, stopped]),
+            mock.patch.object(api, "start_vm", return_value=True) as start_mock,
+        ):
+            self.assertEqual(userservice.op_start_checker(), TaskState.RUNNING)
+            start_mock.assert_not_called()
+            self.assertEqual(userservice.op_start_checker(), TaskState.RUNNING)
+        start_mock.assert_called_once_with("fixed-vm", uid="uid-fixed", retry_when_unanswered=True)
+
     def test_op_start_checker_errors_on_a_halted_vm_in_a_failure_state(self) -> None:
         userservice = self._create_userservice_fixed()
         api = userservice.service().provider().api
