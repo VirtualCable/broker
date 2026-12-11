@@ -177,6 +177,9 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
                 return self.error(f"VM {self._name} refused to start {opensh_consts.MAX_REFUSED_STARTS} times in a row")
             # Starting, running or still stopping is no refusal: the run starts again
             self._clear_refused_starts()
+        # Running with runStrategy Halted is still stopping, not started, also when read again after a refusal
+        if vm.run_strategy == "Halted" and vm.status == opensh_types.State.RUNNING:
+            return types.states.TaskState.RUNNING
         return self._check_status(vm, opensh_types.State.RUNNING, failures=opensh_consts.START_FAILURE_STATES)
 
     @typing.override
