@@ -42,6 +42,7 @@ from django.urls import reverse
 from django.templatetags.static import static
 
 from uds.core import consts
+from uds.core.auths.auth import create_web_rest_session, get_webpassword
 from uds.core.managers import downloads_manager
 from uds.core.util.config import GlobalConfig
 from uds.models import Authenticator, Image, Network, Transport
@@ -266,15 +267,21 @@ def uds_js(request: "ExtendedHttpRequest") -> str:
     if user and user.is_staff():  # Add staff things
         # If is admin (informational, REST api checks users privileges anyway...)
         profile["admin"] = True
-        # REST auth.  We expose the session token prefixed with the
-        # ``ses-`` scheme tag so a future ``Authorization: Bearer``
-        # migration can recognise the kind without deserialising.
+        # REST auth.  The web session key is NOT exposed as a REST
+        # credential anymore (a leaked cookie value would then be a full
+        # API credential).  Instead, a separate derived REST session with
+        # its own random key is created (lazily, only here, so it exists
+        # only for fully ``authorized`` users, i.e. after MFA) and its key
+        # is advertised prefixed with the ``ses-`` scheme tag.
+        # ``AuthenticationResolver`` only accepts it together with the
+        # originating web session cookie.
         # ``Handler.__init__`` strips the prefix before lookup, so the
         # existing ``X-Auth-Token: ses-XXX`` flow keeps working.
-        # We always prepend the prefix (Django's session keys are random
-        # and never start with ``ses-``); the strip on read side is
-        # idempotent.
-        config["auth_token"] = f"{consts.auth.SESSION_KEY_PREFIX}{request.session.session_key}"
+        # We always prepend the prefix (session keys are random and never
+        # start with ``ses-``); the strip on read side is idempotent.
+        config["auth_token"] = (
+            f"{consts.auth.SESSION_KEY_PREFIX}{create_web_rest_session(request, user, get_webpassword(request))}"
+        )
         config["auth_header"] = consts.auth.AUTH_TOKEN_HEADER
         # Actors
         actors = [

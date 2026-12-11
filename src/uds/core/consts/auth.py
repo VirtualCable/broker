@@ -80,10 +80,30 @@ X_FORWARDED_FOR_HEADER: typing.Final[str] = "X-Forwarded-For"
 
 # Session related
 SESSION_USER_KEY: typing.Final[str] = "uk"
+# Session key (in the WEB session) pointing to the derived REST token session.
+# The web login does not turn the web session itself into a REST credential
+# anymore; instead, a separate (derived) session row holds the ``REST`` dict
+# and its key is referenced here.  Only issued once the user is fully
+# authorized (MFA included) and only for staff/admin users (see
+# ``uds.web.util.configjs``).
+SESSION_REST_TOKEN_KEY: typing.Final[str] = "rtk"
 SESSION_PASS_KEY: typing.Final[str] = "pk"  # nosec: this is not a password but a cookie to store encrypted data
 SESSION_EXPIRY_KEY: typing.Final[str] = "ek"
 SESSION_AUTHORIZED_KEY: typing.Final[str] = "ak"
 SESSION_IP_KEY: typing.Final[str] = "session_ip"
+
+# Keys inside the derived REST session created from a WEB login (and marked
+# on REST ``auth/login`` sessions).  ``via`` tells which flow created the
+# session: "web" sessions are only usable together with the originating web
+# session cookie (see ``AuthenticationResolver``), "rest" sessions are
+# cookieless (API clients) and rely on IP binding.  Legacy sessions created
+# before this scheme have no ``via`` key and keep the old behaviour.
+REST_SESSION_VIA_KEY: typing.Final[str] = "via"
+REST_VIA_WEB: typing.Final[str] = "web"
+REST_VIA_REST: typing.Final[str] = "rest"
+# Key (in the derived REST session) holding the session key of the web
+# session that issued it.
+REST_SESSION_ORIGIN_KEY: typing.Final[str] = "from"
 
 # Cookie length and root "fake" id
 UDS_COOKIE_LENGTH: typing.Final[int] = 48

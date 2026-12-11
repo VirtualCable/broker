@@ -41,6 +41,7 @@ import typing
 
 from functools import wraps
 
+from django.contrib.sessions.backends.db import SessionStore
 from django.http import HttpRequest
 from django.http import HttpResponse
 from django.http import HttpResponseForbidden
@@ -409,15 +410,16 @@ def weblogin(
 ) -> bool:
     """
     Helper function to, once the user is authenticated, store the information at the user session.
+
+    Note:
+        The web session itself is NOT a REST credential anymore.  Staff/admin
+        users get a separate, derived REST session issued lazily when the
+        staff config is served (once the user is fully authorized, MFA
+        included); see ``uds.web.util.configjs``.  This way the session cookie
+        value can never be replayed as a ``ses-`` Bearer token, and no REST
+        token exists for users that have not finished the MFA challenge.
     @return: Always returns True
     """
-    from uds import REST  # pylint: disable=import-outside-toplevel  # to avoid circular imports
-
-    if user.id != consts.auth.ROOT_ID:  # If not ROOT user (this user is not inside any authenticator)
-        manager_id = user.manager.id
-    else:
-        manager_id = -1
-
     # If for any reason the "uds" cookie is removed, recreated it
     cookie = uds_cookie(request, response)
 
@@ -434,19 +436,75 @@ def weblogin(
         CryptoManager.manager().symmetric_encrypt(password, cookie), "base64"
     ).decode()  # as str
 
-    # Ensures that this user will have access through REST api if logged in through web interface
-    # Note that REST api will set the session expiry to selected value if user is an administrator
+    request.principal = types.auth.AuthenticatedPrincipal.user_session(user)
+    return True
+
+
+def create_web_rest_session(
+    request: "types.requests.ExtendedHttpRequest",
+    user: models.User,
+    password: str,
+) -> str:
+    """Create (or reuse) the derived REST session for a staff/admin WEB login.
+
+    The derived session holds the ``REST`` payload under a brand new random
+    session key, distinct from the web session key (so the session cookie is
+    not a REST credential), and is referenced from the web session by
+    ``SESSION_REST_TOKEN_KEY`` so it can be revoked together with it.
+
+    Called from the staff config bootstrap (``uds.web.util.configjs``) only
+    for fully authorized staff/admin users, never from ``weblogin``: pending-
+    MFA sessions never get a REST token.
+
+    Returns:
+        str: the derived session key (to be advertised as ``ses-<key>``)
+    """
+    # Late import to avoid a circular dependency (uds.REST imports core.auths)
+    from uds import REST  # pylint: disable=import-outside-toplevel
+
+    existing = request.session.get(consts.auth.SESSION_REST_TOKEN_KEY, None)
+    if existing:
+        # Revalidate the binding data (IP may have legitimately changed for
+        # this same session; the check is advisory per ENHANCED_SECURITY and
+        # the web path refreshes it on every request too)
+        try:
+            derived = SessionStore(session_key=existing)
+            if "REST" in derived:
+                derived[consts.auth.SESSION_IP_KEY] = request.ip
+                derived.save()
+                return typing.cast(str, existing)
+        except Exception:  # nosec: any failure resolving the session means it is gone
+            pass  # fall through to (re)create it
+
+    if user.id != consts.auth.ROOT_ID:
+        manager_id = user.manager.id
+    else:
+        manager_id = -1
+
+    # Keep the historical scrambler (the "uds" cookie of the browser) so the
+    # password-based REST flows (connection script, uds_link) keep working
+    # exactly as before for clients that hold that cookie.
+    scrambler = uds_cookie(request)
+    derived_session = SessionStore()
     REST.Handler.set_rest_auth(
-        request.session,
+        derived_session,
         manager_id,
         user.name,
         password,
         get_language() or "",
         request.os.os.name,
-        cookie,
+        scrambler,
     )
-    request.principal = types.auth.AuthenticatedPrincipal.user_session(user)
-    return True
+    # Mark the origin of the session so the REST layer can enforce the web
+    # cookie requirement (and IP binding for both web and pure-REST sessions).
+    derived_session[consts.auth.REST_SESSION_VIA_KEY] = consts.auth.REST_VIA_WEB
+    derived_session[consts.auth.REST_SESSION_ORIGIN_KEY] = request.session.session_key
+    derived_session[consts.auth.SESSION_IP_KEY] = request.ip
+    derived_session.create()  # new random session key, never the web one
+
+    request.session[consts.auth.SESSION_REST_TOKEN_KEY] = derived_session.session_key
+
+    return typing.cast(str, derived_session.session_key)
 
 
 def get_webpassword(request: HttpRequest) -> str:
@@ -498,6 +556,13 @@ def weblogout(
                 )
             authenticator.hook_web_logout(username, request, HttpResponseRedirect(exit_url or exit_page))
     finally:
+        # Revoke the derived REST session (if any) together with the web one
+        derived_key = request.session.get(consts.auth.SESSION_REST_TOKEN_KEY, None)
+        if derived_key:
+            try:
+                SessionStore(session_key=derived_key).delete()
+            except Exception:  # nosec: best-effort revocation
+                logger.debug("Could not delete derived REST session %s", derived_key)
         # Try to delete session
         request.session.flush()
         request.authorized = False

@@ -48,6 +48,7 @@ class AuthenticationResolver:
 
         if role.needs_authentication:
             return AuthenticationResolver._resolve_user_session(
+                request,
                 role,
                 auth_token,
                 secret_token,
@@ -89,7 +90,53 @@ class AuthenticationResolver:
         return auth_token, secret_token, user_api_token
 
     @staticmethod
+    def _check_session_binding(request: "ExtendedHttpRequest", session: SessionStore, auth_token: str) -> None:
+        """Enforce the origin constraints of a ``ses-`` session credential.
+
+        - Sessions derived from a WEB login (``via == "web"``) are only valid
+          together with the live originating web session: the request must
+          present the session cookie (resolved by the middleware into
+          ``request.session``) and that session must still reference this
+          exact derived token.  Possessing the token string alone (logs,
+          backups, any out-of-band leak) is therefore not a credential, and
+          when the web session dies (logout, expiry) the derived token dies
+          with it.  An XSS running in the origin still sends the cookie, so
+          it is not affected (that vector is addressed by CSP/HttpOnly).
+        - All ``ses-`` sessions carry the IP that created them; while
+          ENHANCED_SECURITY is on, a request coming from a different IP is
+          rejected.  This closes the gap that the web middleware cannot see
+          header-based credentials (it resolves the session from the cookie).
+        - Sessions without the ``via`` marker predate this scheme (e.g. REST
+          logins issued by an older server, kept alive across upgrades) and
+          keep the legacy behaviour, except for the IP check when they happen
+          to store one.
+        """
+        via = session.get(consts.auth.REST_SESSION_VIA_KEY, None)
+
+        if via == consts.auth.REST_VIA_WEB:
+            # ``rest_web_session`` is the session resolved from the presented
+            # cookie, captured by the REST dispatcher before it removes the
+            # ``session`` attribute (a fresh, unsaved one means no cookie was
+            # presented at all).
+            web_session = getattr(request, "rest_web_session", None)
+            if (
+                web_session is None
+                or not web_session.session_key
+                or web_session.get(consts.auth.SESSION_REST_TOKEN_KEY, None) != auth_token
+            ):
+                logger.info("Rejected web-derived REST token used without its live session cookie")
+                raise AccessDenied()
+
+        if GlobalConfig.ENHANCED_SECURITY.as_bool():
+            session_ip = session.get(consts.auth.SESSION_IP_KEY, None)
+            ip = getattr(request, "ip", None)
+            if session_ip and ip and session_ip != ip:
+                logger.info("Rejected REST token bound to a different IP (%s != %s)", session_ip, ip)
+                raise AccessDenied()
+
+    @staticmethod
     def _resolve_user_session(
+        request: "ExtendedHttpRequest",
         role: consts.Role,
         auth_token: str | None,
         secret_token: str | None,
@@ -130,6 +177,8 @@ class AuthenticationResolver:
                 raise AccessDenied()
         except Exception as exc:
             raise AccessDenied() from exc
+
+        AuthenticationResolver._check_session_binding(request, session, auth_token or "")
 
         try:
             user = AuthenticationResolver._get_session_user(session)

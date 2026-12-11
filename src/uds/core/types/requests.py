@@ -34,6 +34,8 @@ import typing
 from django.http import HttpRequest
 
 if typing.TYPE_CHECKING:
+    from django.contrib.sessions.backends.base import SessionBase
+
     from uds.core import types
     from uds.models import User
 
@@ -46,6 +48,10 @@ class ExtendedHttpRequest(HttpRequest):
     user: "User | None"  # type: ignore  # Overrides the user attribute from HttpRequest
     principal: "types.auth.AuthenticatedPrincipal | None"
     authorized: bool
+    # Only on REST requests: the cookie-resolved web session, kept by the REST
+    # dispatcher before it deletes ``session`` (response middlewares must not
+    # touch it).  Used to validate web-derived ``ses-`` REST tokens.
+    rest_web_session: "SessionBase | None"
 
 
 class ExtendedHttpRequestWithUser(ExtendedHttpRequest):

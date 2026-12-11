@@ -130,6 +130,13 @@ class Dispatcher(View):
         if not hasattr(request, "user"):
             raise exceptions.rest.HandlerError("Request does not have a user, cannot process request")
 
+        # Keep the web session (resolved from the presented cookie by the
+        # middleware) under a dedicated attribute: the REST authentication
+        # layer uses it to validate web-derived ``ses-`` tokens (which are
+        # only accepted together with their live originating session), while
+        # the ``session`` attribute itself is removed below so response
+        # middlewares do not touch it on REST requests.
+        request.rest_web_session = request.session
         # Remove session from request, so response middleware do nothing with this
         del request.session
 

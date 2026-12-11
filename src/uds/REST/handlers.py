@@ -382,6 +382,12 @@ class Handler(abc.ABC):
             platform,
             scrambler,
         )
+        # Cookieless API session (``auth/login``): mark its origin and the IP
+        # it was created from, so the resolver can enforce IP binding while
+        # ENHANCED_SECURITY is on (web-derived sessions require the web
+        # cookie instead).
+        session[consts.auth.REST_SESSION_VIA_KEY] = consts.auth.REST_VIA_REST
+        session[consts.auth.SESSION_IP_KEY] = self._request.ip
         session.save()
         self._auth_token = session.session_key
         self._session = session
