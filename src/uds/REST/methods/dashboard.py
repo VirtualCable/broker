@@ -49,6 +49,7 @@ Author: Andres Schumann, aschumann at virtualcable dot es
 import collections.abc
 import datetime
 import logging
+import random
 import typing
 
 from uds import models
@@ -79,7 +80,6 @@ logger = logging.getLogger(__name__)
 
 cache = Cache("DashboardData")
 
-CACHE_TIME: typing.Final[int] = 60 * 10  # 10 minutes, per section
 DEFAULT_DAYS: typing.Final[int] = 30
 MIN_DAYS: typing.Final[int] = 1
 MAX_DAYS: typing.Final[int] = 365
@@ -100,6 +100,11 @@ SECTIONS: typing.Final[tuple[str, ...]] = (
     "userservice_errors",
     "failed_logins",
 )
+
+
+def _cache_timeout() -> int:
+    # Random per entry, so the sections built together do not all expire at once.
+    return random.randint(consts.cache.DASHBOARD_MIN_CACHE_TIMEOUT, consts.cache.DASHBOARD_MAX_CACHE_TIMEOUT)
 
 
 def _report_data(
@@ -271,7 +276,7 @@ class Dashboard(Handler):
         if built is None:
             built, ok = self._build_section(name, start_date, end_date)
             if ok:
-                cache.put(cache_key, built, CACHE_TIME)
+                cache.put(cache_key, built, _cache_timeout())
         return {
             "days": days,
             "since": since,
@@ -305,7 +310,7 @@ class Dashboard(Handler):
     def _requested_flush(self) -> bool:
         # The GUI refresh button sends flush=1 to bypass the cached sections and
         # force a rebuild from fresh queries; otherwise the data and the time it
-        # was built stay frozen for up to CACHE_TIME. The window is recomputed per request.
+        # was built stay frozen until their cache entry expires. The window is recomputed per request.
         return str(self.params.get("flush", "")).lower() in ("1", "true", "yes")
 
     def get(self) -> typing.Any:

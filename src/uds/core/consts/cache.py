@@ -41,6 +41,10 @@ EXTREME_CACHE_TIMEOUT: typing.Final[int] = BASE_CACHE_TIMEOUT * 60 * 60 * 24  # 
 SHORT_CACHE_TIMEOUT: typing.Final[int] = BASE_CACHE_TIMEOUT * 20  # 1 minute
 SHORTEST_CACHE_TIMEOUT: typing.Final[int] = BASE_CACHE_TIMEOUT  # 3 seconds
 
+# Dashboard sections: each one gets a random timeout in this range (see REST/methods/dashboard.py)
+DASHBOARD_MIN_CACHE_TIMEOUT: typing.Final[int] = 5 * 60  # 5 minutes
+DASHBOARD_MAX_CACHE_TIMEOUT: typing.Final[int] = 15 * 60  # 15 minutes
+
 # Used to mark a cache as not found
 # use "cache.get(..., default=CACHE_NOT_FOUND)" to check if a cache is non existing instead of real None value
 CACHE_NOT_FOUND: typing.Final[object] = object()
