@@ -28,6 +28,7 @@
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
 Author: Andres Schumann, aschumann at virtualcable dot es
+Author: Janier Rodríguez, jrodriguez at virtualcable dot es
 """
 
 import logging
@@ -115,15 +116,20 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
     @typing.override
     def op_stop(self) -> None:
         """
-        Stop the VM of this assignment, if it is running. A VM the API gives no answer for is left to the stop
-        checker, for the same reason as the start.
+        Stop the VM of this assignment, if it is running. Whatever the API answers, the stop checker reads the
+        state and decides: an executor that raises would fail the removal.
         """
-        try:
-            vm = self._vm()
-        except exceptions.services.generics.RetryableError:
-            logger.warning("Could not read VM %s to stop it, the stop checker will read its state", self._name)
+        if self._is_stop_left_after_release():
+            self._forget_released_vm()
             return
-        # If vm is not running, do nothing
+        self._clear_stop_checks()
+        try:
+            self._stop_if_running()
+        except opensh_exceptions.OpenshiftError as e:
+            logger.warning("Could not stop VM %s (%s), the stop checker will read its state", self._name, e)
+
+    def _stop_if_running(self) -> None:
+        vm = self._vm()
         if vm.status.is_off():
             logger.debug("Machine %s is already stopped", self._name)
             return
@@ -187,12 +193,70 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
         """
         Checks if machine has stoped
         """
-        vm = self._vm()
+        if self._is_stop_left_after_release():
+            self._forget_released_vm()
+            return types.states.TaskState.FINISHED
+        if self._is_held_for_removal():
+            return self._check_stop_before_release()
+        return self._check_stop(self._vm())
+
+    def _check_stop(self, vm: opensh_types.VM) -> types.states.TaskState:
         # KubeVirt reports a DataVolume error before Stopped, even for a halted VM without instance
         halted = vm.run_strategy == "Halted" and not vm.has_instance
         if vm.status == opensh_types.State.DATA_VOLUME_ERROR and halted:
             return types.states.TaskState.FINISHED
         return self._check_status(vm, opensh_types.State.STOPPED, opensh_types.State.SUSPENDED)
+
+    def _check_stop_before_release(self) -> types.states.TaskState:
+        """
+        The stop before the release never fails the removal: an error would keep the VM assigned, also with
+        keep on error, so a VM that does not stop in time, fails or cannot be read is released as it is.
+        """
+        if self._record_stop_check() >= self.max_state_checks:
+            logger.warning("VM %s did not stop in time, releasing it", self._name)
+            return types.states.TaskState.FINISHED
+        try:
+            vm = self._vm()
+            if vm.status.is_error():
+                logger.warning("VM %s is in error state %s, releasing it", self._name, vm.status)
+                return types.states.TaskState.FINISHED
+            # Still this assignment's VM, so a refused or unanswered stop is safe to send again
+            if vm.run_strategy != "Halted" and not vm.status.is_off():
+                self.service().api.stop_vm(self._name, uid=self._vmid)
+        except exceptions.services.generics.RetryableError:
+            raise
+        except opensh_exceptions.OpenshiftError as e:
+            logger.warning("Could not stop VM %s (%s), releasing it", self._name, e)
+            return types.states.TaskState.FINISHED
+        return self._check_stop(vm)
+
+    def _is_held_for_removal(self) -> bool:
+        return types.services.Operation.DELETE in self._queue
+
+    def _is_stop_left_after_release(self) -> bool:
+        # Queues saved by the previous version stop the VM after its DELETE, when it may be another user's
+        stopping = self._current_op() in (types.services.Operation.STOP, types.services.Operation.SHUTDOWN)
+        return stopping and not self._is_held_for_removal()
+
+    def _forget_released_vm(self) -> None:
+        self._vmid = ""
+
+    def _record_stop_check(self) -> int:
+        with self.storage.as_dict() as data:
+            checks = data.get("stop_checks", 0) + 1
+            data["stop_checks"] = checks
+        return checks
+
+    def _clear_stop_checks(self) -> None:
+        with self.storage.as_dict() as data:
+            data.delete("stop_checks")
+
+    @typing.override
+    def destroy(self) -> types.states.TaskState:
+        # A removal begins again from its first operation, also when a cancel repeats it. A flag left by a stop
+        # that did not finish would release the VM while it still runs
+        self._clear_stop_before_release()
+        return super().destroy()
 
     @typing.override
     def op_delete(self) -> None:
@@ -200,17 +264,35 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
         Releases the VM. With on_logout set to stop, a running VM is stopped before it is released: the stop
         is queued in front of this operation, so the VM stays assigned to this assignment until it is off.
         """
-        try:
-            self.service().snapshot_recovery(userservice_instance=self)
-        except (exceptions.services.generics.RetryableError, opensh_exceptions.OpenshiftError):
-            # Without an answer the VM cannot be stopped here, so it is released as it was before
-            logger.warning("Could not read VM %s before releasing it", self._name)
-        # The stop is queued in front of this operation, which runs again once the VM has stopped
+        if not self._stop_before_release_queued():
+            self._queue_stop_before_release()
+        # The stop is queued in front of this operation, which runs again once the stop is over
         if self._current_op() != types.services.Operation.DELETE:
             return
+        self._clear_stop_before_release()
         super().op_delete()
         # Released, the VM is no longer this assignment's: the snapshot step that follows must not stop it
         self._vmid = ""
+
+    def _queue_stop_before_release(self) -> None:
+        try:
+            self.service().snapshot_recovery(userservice_instance=self)
+        except exceptions.services.generics.RetryableError:
+            # Unread, the VM may be running: the stop checker reads it again and releases it if it never answers
+            self._queue[0:0] = [types.services.Operation.NOP, types.services.Operation.SHUTDOWN]
+        except opensh_exceptions.OpenshiftError:
+            logger.warning("Could not read VM %s before releasing it", self._name)
+        if self._current_op() != types.services.Operation.DELETE:
+            with self.storage.as_dict() as data:
+                data["stop_before_release"] = True
+
+    def _stop_before_release_queued(self) -> bool:
+        with self.storage.as_dict() as data:
+            return bool(data.get("stop_before_release", False))
+
+    def _clear_stop_before_release(self) -> None:
+        with self.storage.as_dict() as data:
+            data.delete("stop_before_release")
 
     @typing.override
     def op_deleted_checker(self) -> types.states.TaskState:

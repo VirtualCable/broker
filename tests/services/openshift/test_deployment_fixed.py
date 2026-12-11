@@ -510,18 +510,17 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         ):
             userservice.op_create()
 
-    def test_op_stop_refuses_a_vm_with_another_uid(self) -> None:
+    def test_op_stop_does_not_stop_a_vm_with_another_uid(self) -> None:
         userservice = self._create_userservice_fixed()
         api = userservice.service().provider().api
         vm_mock = mock.Mock(uid="uid-other")
         vm_mock.status.is_off.return_value = False
-        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
-            with (
-                mock.patch.object(api, "stop_vm") as stop_mock,
-                self.assertRaises(opensh_exceptions.OpenshiftNotFoundError),
-            ):
-                userservice.op_stop()
-            stop_mock.assert_not_called()
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "stop_vm") as stop_mock,
+        ):
+            userservice.op_stop()
+        stop_mock.assert_not_called()
 
     def test_op_start_checker_errors_on_failures_that_do_not_clear(self) -> None:
         userservice = self._create_userservice_fixed()
@@ -625,9 +624,9 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
             userservice._name, userservice._vmid = name, vmid
             api = userservice.service().provider().api
             with mock.patch.object(api, "get_vm_info") as get_mock:
+                userservice.op_stop()  # the stop checker reads the state, so the executor does not raise
                 for operation in (
                     userservice.op_start,
-                    userservice.op_stop,
                     userservice.op_start_checker,
                     userservice.op_stop_checker,
                 ):
@@ -685,12 +684,30 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
                 with mock.patch.object(api, "do_request", side_effect=request):
                     self.assertEqual(userservice.op_stop_checker(), expected)
 
-    def test_op_stop_checker_does_not_resend_the_stop(self) -> None:
+    def test_op_stop_checker_resends_a_refused_stop_while_the_vm_is_held_for_the_removal(self) -> None:
         userservice = self._create_userservice_fixed()
+        userservice._queue = [
+            Operation.SHUTDOWN,
+            Operation.DELETE,
+            Operation.SNAPSHOT_RECOVER,
+            Operation.FINISH,
+        ]
         api = userservice.service().provider().api
         vm_mock = mock.Mock(uid="uid-fixed", status=opensh_types.State.RUNNING, run_strategy="Always")
         with (
             mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "stop_vm") as stop_mock,
+        ):
+            self.assertEqual(userservice.op_stop_checker(), TaskState.RUNNING)
+        stop_mock.assert_called_once_with("fixed-vm", uid="uid-fixed")
+
+    def test_op_stop_checker_does_not_resend_the_stop_to_a_halting_vm(self) -> None:
+        userservice = self._create_userservice_fixed()
+        userservice._queue = [Operation.SHUTDOWN, Operation.DELETE, Operation.FINISH]
+        api = userservice.service().provider().api
+        halting = mock.Mock(uid="uid-fixed", status=opensh_types.State.RUNNING, run_strategy="Halted")
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=halting),
             mock.patch.object(api, "stop_vm") as stop_mock,
         ):
             self.assertEqual(userservice.op_stop_checker(), TaskState.RUNNING)
@@ -793,6 +810,34 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
             self.addCleanup(log_patcher.stop)
         return userservice, events, vm
 
+    def _keep_on_error(self, userservice: OpenshiftUserServiceFixed) -> None:
+        for target, name in (
+            (userservice.service(), "should_maintain_on_error"),
+            (userservice, "is_assigned_to_user"),
+        ):
+            patcher = mock.patch.object(target, name, return_value=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _check_until_done(self, userservice: OpenshiftUserServiceFixed) -> TaskState:
+        state = TaskState.RUNNING
+        for _ in range(12):
+            state = userservice.check_state()
+            if state != TaskState.RUNNING:
+                break
+        return state
+
+    def test_a_repeated_destroy_stops_the_vm_again_before_releasing_it(self) -> None:
+        userservice, events, vm = self._logout_fixture(opensh_types.State.RUNNING, "stop", stop_answers=False)
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        # A cancel repeats the removal while its stop is still running: the VM is not released before it is off
+        self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        self.assertNotIn("release", events)
+        vm["status"] = opensh_types.State.STOPPED
+        self.assertEqual(self._check_until_done(userservice), TaskState.FINISHED)
+        self.assertEqual(events[-1], "release")
+
     def test_destroy_stops_a_running_vm_before_releasing_it(self) -> None:
         userservice, events, vm = self._logout_fixture(opensh_types.State.RUNNING, "stop")
         self.assertEqual(userservice.destroy(), TaskState.RUNNING)
@@ -814,16 +859,32 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
 
     def test_destroy_keeps_the_vm_while_its_stop_is_not_confirmed(self) -> None:
         userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop", stop_answers=False)
-        states: list[TaskState] = []
         with mock.patch.object(userservice, "max_state_checks", 3):
             self.assertEqual(userservice.destroy(), TaskState.RUNNING)
-            for _ in range(10):
-                states.append(userservice.check_state())
-                if states[-1] == TaskState.ERROR:
-                    break
-                self.assertNotIn("release", events)
-        self.assertEqual(states[-1], TaskState.ERROR)
-        self.assertEqual(events, ["stop", "release"])
+            state = self._check_until_done(userservice)
+        self.assertEqual(state, TaskState.FINISHED)
+        self.assertEqual(events, ["stop", "stop", "stop", "release"])
+
+    def test_destroy_releases_a_vm_kept_on_error_when_its_stop_fails(self) -> None:
+        for failure in ("unconfirmed", "failed", "gone", "unauthorized"):
+            with self.subTest(failure=failure):
+                userservice, events, vm = self._logout_fixture(
+                    opensh_types.State.RUNNING, "stop", stop_answers=False
+                )
+                self._keep_on_error(userservice)
+                api = userservice.service().provider().api
+                with mock.patch.object(userservice, "max_state_checks", 3):
+                    self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+                    if failure == "failed":
+                        vm["status"] = opensh_types.State.FAILED
+                    elif failure == "gone":
+                        api.get_vm_info.side_effect = opensh_exceptions.OpenshiftNotFoundError("gone")
+                    elif failure == "unauthorized":
+                        api.get_vm_info.side_effect = opensh_exceptions.OpenshiftAuthError("expired")
+                    state = self._check_until_done(userservice)
+                self.assertEqual(state, TaskState.FINISHED)
+                self.assertEqual(events.count("release"), 1)
+                self.assertEqual(events[-1], "release")
 
     def test_destroy_releases_the_vm_at_once_when_it_is_off_or_not_stopped_on_logout(self) -> None:
         for status, on_logout in ((opensh_types.State.STOPPED, "stop"), (opensh_types.State.RUNNING, "no")):
@@ -832,11 +893,29 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
                 self.assertEqual(userservice.destroy(), TaskState.RUNNING)
                 self.assertEqual(events, ["release"])
 
-    def test_destroy_releases_the_vm_when_it_cannot_be_read(self) -> None:
-        userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+    def test_destroy_stops_a_vm_it_could_not_read_before_releasing_it(self) -> None:
+        userservice, events, vm = self._logout_fixture(opensh_types.State.RUNNING, "stop")
         api = userservice.service().provider().api
+        answer = api.get_vm_info.side_effect
         api.get_vm_info.side_effect = opensh_exceptions.OpenshiftConnectionError("no answer")
         self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+        self.assertEqual(events, [])
+        api.get_vm_info.side_effect = answer
+        self.assertEqual(userservice.check_state(), TaskState.RUNNING)
+        self.assertEqual(events, ["stop"])
+        vm["status"] = opensh_types.State.STOPPED
+        self.assertEqual(self._check_until_done(userservice), TaskState.FINISHED)
+        self.assertEqual(events, ["stop", "release"])
+
+    def test_destroy_releases_a_vm_that_never_answers_once_the_stop_wait_is_over(self) -> None:
+        userservice, events, _ = self._logout_fixture(opensh_types.State.RUNNING, "stop")
+        self._keep_on_error(userservice)
+        api = userservice.service().provider().api
+        api.get_vm_info.side_effect = opensh_exceptions.OpenshiftConnectionError("no answer")
+        with mock.patch.object(userservice, "max_state_checks", 3):
+            self.assertEqual(userservice.destroy(), TaskState.RUNNING)
+            state = self._check_until_done(userservice)
+        self.assertEqual(state, TaskState.FINISHED)
         self.assertEqual(events, ["release"])
 
     def test_the_stop_is_not_sent_to_a_vm_given_to_another_user_after_the_release(self) -> None:
@@ -864,3 +943,19 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
                 break
         self.assertEqual(state, TaskState.FINISHED)
         self.assertEqual(events, [])
+
+    def test_a_stop_saved_after_the_release_does_not_touch_the_vm_given_to_another_user(self) -> None:
+        # Saved by the code before the release came last: the VM was already released when its stop was queued
+        for queue in (
+            [Operation.NOP, Operation.SHUTDOWN, Operation.SNAPSHOT_RECOVER, Operation.FINISH],
+            [Operation.SHUTDOWN, Operation.SNAPSHOT_RECOVER, Operation.FINISH],
+        ):
+            with self.subTest(queue=queue):
+                userservice, events, _ = self._logout_fixture(
+                    opensh_types.State.RUNNING, "stop", stop_answers=False
+                )
+                userservice._queue = queue
+                with mock.patch.object(userservice, "max_state_checks", 3):
+                    state = self._check_until_done(userservice)
+                self.assertEqual(state, TaskState.FINISHED)
+                self.assertEqual(events, [])
