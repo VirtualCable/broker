@@ -53,6 +53,15 @@ if typing.TYPE_CHECKING:
 logger: logging.Logger = logging.getLogger(__name__)
 
 
+# Storage keys of the fixed-service machine bookkeeping.
+# ASSIGNED_VMS_STORAGE_KEY: machines currently assigned to a user service.
+# BROKEN_VMS_STORAGE_KEY: machines whose snapshot recovery failed while
+# returning them to the pool.  They stay referenced in the assigned set (so
+# they are never re-assigned dirty) until the administrator edits the pool.
+ASSIGNED_VMS_STORAGE_KEY: typing.Final[str] = "vms"
+BROKEN_VMS_STORAGE_KEY: typing.Final[str] = "broken_vms"
+
+
 class FixedService(services.Service, abc.ABC):  # pylint: disable=too-many-public-methods
     """
     Proxmox fixed machines service.
@@ -151,32 +160,72 @@ class FixedService(services.Service, abc.ABC):  # pylint: disable=too-many-publi
         ensure assigned machines stored values are updated acording to the machines list
         and recover userservice_limit from machines list length
         If overriden, can be called to avoid redundant code
+
+        Machines marked as broken (their snapshot recovery failed while returning
+        them to the pool, see ``error()``) stay out of assignment until the
+        administrator edits the list: removing one from ``machines`` clears its
+        broken/assigned marks (re-adding it later brings it back healthy),
+        leaving it there keeps it parked.
         """
         if values:
             if not self.machines.value:
                 raise exceptions.ui.ValidationError(gettext("We need at least a machine"))
 
-            # Do not allow removing machines that still have assigned user services.
-            # (their UserService rows would linger, counting against userservices_limit)
-            with self._assigned_access() as assigned_vms:
-                removed_assigned = assigned_vms - set(self.machines.as_list())
-                if removed_assigned:
+            current_machines = set(self.machines.as_list())
+            with self.storage.as_dict(atomic=True) as d:
+                assigned: set[str] = set(d.get(ASSIGNED_VMS_STORAGE_KEY, set()))
+                broken: set[str] = set(d.get(BROKEN_VMS_STORAGE_KEY, set()))
+
+                # Do not allow removing machines that still have assigned user
+                # services (their UserService rows would linger, counting
+                # against userservices_limit).  Machines parked after a failed
+                # snapshot recovery are the exception: no live service
+                # references them, so any admin edit resolves them:
+                #  - removed from the list -> forgotten (both marks cleared)
+                #  - kept in the list      -> the edit is the "I checked it,
+                #    bring it back" signal: they become assignable again
+                removed_assigned = assigned - current_machines
+                blocking = removed_assigned - broken
+                if blocking:
                     raise exceptions.ui.ValidationError(
                         gettext("Cannot remove machines with assigned services: {}").format(
-                            ", ".join(self.get_name(m) or m for m in sorted(removed_assigned))
+                            ", ".join(self.get_name(m) or m for m in sorted(blocking))
                         )
                     )
+                to_clear = removed_assigned | (broken & current_machines)
+                if to_clear:
+                    assigned -= to_clear
+                    broken -= to_clear
+                    d[ASSIGNED_VMS_STORAGE_KEY] = assigned
+                    d[BROKEN_VMS_STORAGE_KEY] = broken
             self.token.value = self.token.value.strip()
+
+    def mark_machine_broken(self, vmid: str) -> None:
+        """Park a machine out of the assignable pool after an unrecoverable error.
+
+        Used by ``FixedUserService.error()`` when the snapshot recovery failed:
+        the machine stays referenced (so it is never re-assigned dirty) and is
+        additionally flagged as broken, which lets the administrator remove it
+        from the ``machines`` list on the next pool edit (``initialize()``
+        clears both marks then).  No live user service must reference it.
+        """
+        if not vmid:
+            return
+        with self.storage.as_dict(atomic=True) as d:
+            broken: set[str] = set(d.get(BROKEN_VMS_STORAGE_KEY, set()))
+            if vmid not in broken:
+                broken.add(vmid)
+                d[BROKEN_VMS_STORAGE_KEY] = broken
 
     @contextlib.contextmanager
     def _assigned_access(self) -> collections.abc.Generator[set[str]]:
         with self.storage.as_dict(atomic=True) as d:
-            machines: set[str] = d.get("vms", set())
+            machines: set[str] = d.get(ASSIGNED_VMS_STORAGE_KEY, set())
             initial_machines = machines.copy()  # for comparison later
             yield machines
             # If has changed, save it
             if machines != initial_machines:
-                d["vms"] = machines  # Store it
+                d[ASSIGNED_VMS_STORAGE_KEY] = machines  # Store it
 
     def _get_machines_field(self) -> gui.MultiChoiceField:
         return typing.cast(gui.MultiChoiceField, getattr(self, self.machines_field))

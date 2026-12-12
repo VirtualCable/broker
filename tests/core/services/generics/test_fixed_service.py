@@ -34,7 +34,8 @@ import typing
 from unittest import mock
 
 from uds import models
-from uds.core import types
+from uds.core import exceptions, types
+from uds.core.services.generics.fixed import service as service_fixed
 
 from ....utils.helpers import limited_iterator
 from ....utils.test import UDSTestCase
@@ -347,6 +348,86 @@ class FixedServiceTest(UDSTestCase):
             self.assertEqual(userservice.error_reason(), "Error")
             service.mock.remove_and_free_machine.assert_not_called()
             self.assertEqual(userservice._vmid, "vmid")
+
+    def test_snapshot_recover_failure_marks_machine_broken(self) -> None:
+        # When the recovery fails while RETURNING the machine to the pool (queue
+        # head is SNAPSHOT_RECOVER), the machine stays assigned (never re-used
+        # dirty) and is additionally flagged as broken in the service storage
+        _prov, service, userservice = self.create_elements()
+        service.mock.reset_mock()  # Class-level mock shared between tests
+
+        with mock.patch.object(service, "snapshot_recovery", side_effect=Exception("RecoverError")):
+            userservice._queue = [types.services.Operation.SNAPSHOT_RECOVER, types.services.Operation.DELETE]
+            userservice._vmid = "vmid"
+            state = userservice._execute_queue()
+            self.assertEqual(state, types.states.TaskState.ERROR)
+
+        with service.storage.as_dict() as d:
+            broken = d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())
+        self.assertEqual(set(broken), {"vmid"})
+        # The machine is NOT returned to the pool
+        service.mock.remove_and_free_machine.assert_not_called()
+        self.assertEqual(userservice._vmid, "vmid")
+
+    def test_error_in_other_phases_does_not_mark_broken(self) -> None:
+        # A failure in a phase other than snapshot recovery (e.g. a creation
+        # checker) that also fails to recover is NOT the "unusable machine"
+        # case: the machine is not flagged broken
+        _prov, service, userservice = self.create_elements()
+        service.mock.reset_mock()  # Class-level mock shared between tests
+
+        with (
+            mock.patch.object(userservice, "op_start_checker", side_effect=Exception("Error")),
+            mock.patch.object(service, "snapshot_recovery", side_effect=Exception("RecoverError")),
+        ):
+            userservice._queue = [types.services.Operation.START]
+            userservice._vmid = "vmid"
+            self.assertEqual(userservice.check_state(), types.states.TaskState.ERROR)
+
+        with service.storage.as_dict() as d:
+            broken = d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())
+        self.assertEqual(set(broken), set())
+
+    def test_initialize_parking_rules(self) -> None:
+        # Broken machines: keeping them in the list on the next admin edit is
+        # the "bring it back" signal (cleared, assignable again); removing them
+        # from the list forgets them entirely.  Truly assigned machines (not
+        # broken) can never be removed.
+        _prov, service, _userservice = self.create_elements()
+        service.machines.value = ["m1", "m2", "m3"]
+
+        with service.storage.as_dict(atomic=True) as d:
+            d[service_fixed.ASSIGNED_VMS_STORAGE_KEY] = {"m1", "m2"}  # m2 broken and parked, m1 really assigned
+            d[service_fixed.BROKEN_VMS_STORAGE_KEY] = {"m2"}
+
+        # Removing a really-assigned machine is still refused
+        service.machines.value = ["m2", "m3"]
+        with self.assertRaises(exceptions.ui.ValidationError):
+            service.initialize({"machines": "m2,m3"})
+        with service.storage.as_dict() as d:
+            self.assertEqual(set(d.get(service_fixed.ASSIGNED_VMS_STORAGE_KEY, set())), {"m1", "m2"})
+
+        # Editing with the broken machine kept: rehabilitated (unparked)
+        service.machines.value = ["m1", "m2", "m3"]
+        service.initialize({"machines": "m1,m2,m3"})
+        with service.storage.as_dict() as d:
+            self.assertEqual(set(d.get(service_fixed.ASSIGNED_VMS_STORAGE_KEY, set())), {"m1"})
+            self.assertEqual(set(d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())), set())
+
+        # And removing it from the list forgets it (no exception)
+        with service.storage.as_dict(atomic=True) as d:
+            d[service_fixed.ASSIGNED_VMS_STORAGE_KEY] = {"m1", "m3"}
+            d[service_fixed.BROKEN_VMS_STORAGE_KEY] = {"m3"}
+        service.machines.value = ["m1"]
+        service.initialize({"machines": "m1"})
+        with service.storage.as_dict() as d:
+            self.assertEqual(set(d.get(service_fixed.ASSIGNED_VMS_STORAGE_KEY, set())), {"m1"})
+            self.assertEqual(set(d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())), set())
+
+        # Truly assigned cannot be removed either (m1 still assigned)
+        service.machines.value = ["m3"]
+        with self.assertRaises(exceptions.ui.ValidationError):
+            service.initialize({"machines": "m3"})
 
     def test_userservice_error_free_failure_is_error(self) -> None:
         # If returning the machine to the pool fails, ERROR is returned and the

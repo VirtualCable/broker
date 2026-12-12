@@ -160,7 +160,9 @@ class FixedUserService(services.UserService, autoserializable.AutoSerializable, 
         Fixed machines are never "maintained on error": on error the machine is marked
         as errored and NOT returned to the pool while dirty. Cleanup order is recover
         snapshot first, then return to the pool; if the recovery fails, the machine is
-        kept out of the pool and an administrator must add it back manually.
+        kept out of the pool (parked, and flagged broken in the service) and an
+        administrator decides what to do with it: removing it from the service machine
+        list forgets it (it can be re-added later, or left parked as-is).
 
         Returns:
             State.ERROR, so we can do "return self.error(reason)".
@@ -184,6 +186,23 @@ class FixedUserService(services.UserService, autoserializable.AutoSerializable, 
                     self._vmid = ""
                 except Exception:
                     logger.exception("Exception removing machine")
+            elif self._current_op() == types.services.Operation.SNAPSHOT_RECOVER:
+                # Snapshot recovery failed while returning the machine to the pool:
+                # the machine is dirty/unusable. Park it (it stays referenced in the
+                # assigned set, so it is never re-assigned) and flag it as broken in
+                # the service, which allows the administrator to remove it from the
+                # machines list on the next pool edit. The failure reason is logged
+                # on the service so the admin can correlate it.
+                try:
+                    self.service().mark_machine_broken(self._vmid)
+                    self.service().do_log(
+                        types.log.LogLevel.ERROR,
+                        f"Machine {self.service().get_name(self._vmid) or self._vmid} parked after failed "
+                        f"snapshot recovery ({reason}); remove it from the machine list to forget it "
+                        "or leave it out of service until checked",
+                    )
+                except Exception:
+                    logger.exception("Could not mark machine %s as broken", self._vmid)
 
         self._queue = [types.services.Operation.ERROR]
         self._reason = reason
