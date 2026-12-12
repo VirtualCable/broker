@@ -285,8 +285,12 @@ class Client(Handler):
                 case _:
                     return Client.result(error="Invalid command")
 
-        except Exception as e:
-            return Client.result(error=str(e))
+        except Exception:
+            # The message must not leak internal exception details (they can
+            # reveal implementation internals to unauthenticated callers of
+            # this ANONYMOUS-role handler); the traceback goes to the log.
+            logger.exception("Error processing client request")
+            return Client.result(error="Error processing request")
 
         return Client.result(result="Ok")
 
