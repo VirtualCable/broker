@@ -91,28 +91,6 @@ def _safe_redirect_url(target: str) -> str:
     return "/"
 
 
-def _same_origin_logout_url(request: HttpRequest, target: str | None) -> str | None:
-    """Sanitize the user-provided post-logout redirect (``logouturl`` login form field).
-
-    Unlike authenticator-provided URLs, this one is plain user input stored in
-    the session, so it must not turn UDS into an open redirect: only absolute
-    URLs to the very same host (or relative paths) are honored; anything else
-    (other hosts, schemes like ``javascript:``, empty values) is dropped,
-    letting ``weblogout`` fall back to the login page.
-    """
-    if not target:
-        return None
-
-    parsed = urlparse(target)
-    if parsed.scheme not in ("", "http", "https"):
-        logger.debug("Dropping cross-origin logout url: %r", target)
-        return None
-    if parsed.netloc and parsed.netloc.lower() != request.get_host().lower():
-        logger.debug("Dropping cross-origin logout url: %r", target)
-        return None
-    return target
-
-
 # The callback is now a two stage, so we can use cookies samesite policy to "Lax"
 # 1.- First stage:  SESSION COOKIE IS NOT PRESSENT HERE (Redirect from an external url)
 #       * gets all parameters of callback and stores it in a ticket.
@@ -505,10 +483,4 @@ def logout(request: types.requests.ExtendedHttpRequestWithUser) -> HttpResponse:
     logout_response = request.user.logout(request)
     url = logout_response.url if logout_response.success == types.auth.AuthenticationState.REDIRECT else None
 
-    # The session-stored "logouturl" comes from the login form (user input), so
-    # it is only honored when it points to this same UDS origin.  The URL
-    # provided by the authenticator itself (SAML/OAuth logout chains) is
-    # authoritative and passes through untouched.
-    logouturl = _same_origin_logout_url(request, request.session.get("logouturl", None))
-
-    return auth.weblogout(request, url or logouturl)
+    return auth.weblogout(request, url or request.session.get("logouturl", None))

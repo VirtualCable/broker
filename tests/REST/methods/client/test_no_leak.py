@@ -27,22 +27,17 @@
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
 
-Regression tests for information disclosure on the anonymous REST surface.
+Regression test for information disclosure on the anonymous REST surface:
 
 - ``POST /uds/rest/client`` (no args) used to return the verbatim Python
   exception message of the unpack failure ("not enough values to unpack...")
   to unauthenticated callers.  It now answers a generic message.
-- The login-form ``logouturl`` (stored in the session, used at logout) is
-  sanitized to same-origin targets, so UDS does not become an open redirect.
 """
 
 import typing
 from unittest import mock
 
-from django.test import RequestFactory
-
 from uds.REST.methods.client import Client
-from uds.web.views.auth import _same_origin_logout_url
 
 from ....utils import test
 
@@ -71,36 +66,3 @@ class ClientNoLeakTest(test.UDSTestCase):
         # The non-exception paths keep working unchanged
         result = self._post(["nonexistent-ticket", "status"])
         self.assertIn("error", result)
-
-
-class SameOriginLogoutUrlTest(test.UDSTestCase):
-    """``_same_origin_logout_url``: only same-host or relative logout targets pass."""
-
-    HOST: typing.Final[str] = "uds.example.com"
-
-    def _request(self) -> typing.Any:
-        request = RequestFactory().get("/uds/page/logout")
-        request.get_host = lambda: self.HOST  # pyright: ignore[reportFunctionMemberAccess]
-        return request
-
-    def test_none_and_empty_are_dropped(self) -> None:
-        self.assertIsNone(_same_origin_logout_url(self._request(), None))
-        self.assertIsNone(_same_origin_logout_url(self._request(), ""))
-
-    def test_same_origin_absolute_url_is_kept(self) -> None:
-        url = f"https://{self.HOST}/uds/page/login"
-        self.assertEqual(_same_origin_logout_url(self._request(), url), url)
-
-    def test_relative_path_is_kept(self) -> None:
-        self.assertEqual(_same_origin_logout_url(self._request(), "/landing"), "/landing")
-
-    def test_other_host_is_dropped(self) -> None:
-        self.assertIsNone(_same_origin_logout_url(self._request(), "https://evil.example.com/phish"))
-
-    def test_other_scheme_is_dropped(self) -> None:
-        self.assertIsNone(_same_origin_logout_url(self._request(), "javascript:alert(1)"))
-        self.assertIsNone(_same_origin_logout_url(self._request(), "data:text/html,<script>1</script>"))
-
-    def test_host_matching_is_case_insensitive(self) -> None:
-        url = f"https://{self.HOST.upper()}/bye"
-        self.assertEqual(_same_origin_logout_url(self._request(), url), url)
