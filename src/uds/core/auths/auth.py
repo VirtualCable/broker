@@ -37,6 +37,7 @@ import base64
 import codecs
 import collections.abc
 import logging
+import time
 import typing
 
 from functools import wraps
@@ -47,6 +48,7 @@ from django.http import HttpResponse
 from django.http import HttpResponseForbidden
 from django.http import HttpResponseRedirect
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import get_language
 from django.utils.translation import gettext as _
 
@@ -402,6 +404,145 @@ def authenticate_info_url(authenticator: str | bytes | models.Authenticator) -> 
     return reverse("page.auth.info", kwargs={"authenticator_name": name})
 
 
+def _delete_web_session(entry: types.auth.WebSessionEntry) -> None:
+    """Delete a tracked web session and the derived REST session it references."""
+    try:
+        session = SessionStore(session_key=entry.session_key)
+        # The derived REST session key lives in the web session itself
+        derived_key = session.get(consts.auth.SESSION_REST_TOKEN_KEY, None)
+        session.delete()
+    except Exception:  # nosec: best-effort revocation
+        logger.debug("Could not delete web session %s", entry.session_key)
+        derived_key = None
+    if derived_key:
+        try:
+            SessionStore(session_key=derived_key).delete()
+        except Exception:  # nosec: best-effort revocation
+            logger.debug("Could not delete derived REST session %s", derived_key)
+
+
+def _read_web_sessions(props: typing.Any) -> list[types.auth.WebSessionEntry]:
+    """Load and type-check the tracked web sessions registry from user properties.
+
+    The stored value is free-form JSON, so malformed entries are skipped rather
+    than trusted blindly.
+    """
+    raw = props.get(consts.auth.WEB_SESSIONS_KEY, None)
+    if not isinstance(raw, list):
+        return []
+    entries: list[types.auth.WebSessionEntry] = []
+    for item in typing.cast(list[typing.Any], raw):
+        if isinstance(item, dict):
+            entry = types.auth.WebSessionEntry.from_dict(typing.cast(dict[str, typing.Any], item))
+            if entry.session_key:
+                entries.append(entry)
+    return entries
+
+
+def track_web_session(user: models.User, session_key: str) -> None:
+    """Register a WEB session in the user's bounded LRU registry, expelling the least recently used.
+
+    Only web sessions are tracked: cookieless ``auth/login`` (via "rest")
+    sessions and API tokens (``sk-``/``uat-``) are infrastructure credentials
+    and always run concurrently, never expelled here.
+
+    "Recency" is read from the ``django_session`` row itself: every request
+    through a session refreshes its ``expire_date`` (our request middleware
+    touches the session and Django saves it on the response), so one small
+    primary-key query at login time yields a true LRU ordering without any
+    extra per-request write.  Rows already gone or past their expiry are dead
+    sessions (users rarely log out explicitly): they are pruned here instead
+    of accumulating in the registry.
+
+    When the registry would exceed ``MAX_CONCURRENT_WEB_SESSIONS`` (clamped to
+    >= 1 so the current session is never expelled by a misconfiguration), the
+    least recently used entries are deleted server-side, together with their
+    derived ``ses-`` REST sessions.
+    """
+    if not session_key:
+        return
+
+    max_sessions = max(1, config.GlobalConfig.MAX_CONCURRENT_WEB_SESSIONS.as_int(True))
+
+    with user.properties as props:
+        # Never expel the session we are logging into (e.g. the same browser
+        # refreshing while a re-login rotates keys)
+        tracked = [entry for entry in _read_web_sessions(props) if entry.session_key != session_key]
+
+        alive: list[types.auth.WebSessionEntry] = []
+        to_expire: list[types.auth.WebSessionEntry] = []
+        if tracked:
+            session_model = SessionStore.get_model_class()
+            rows = dict(
+                session_model.objects.filter(
+                    session_key__in=[entry.session_key for entry in tracked]
+                ).values_list("session_key", "expire_date")
+            )
+            now = timezone.now()
+            for entry in tracked:
+                expire = rows.get(entry.session_key)
+                if expire is None or expire < now:
+                    # Dead session (logged out, expired, garbage-collected): prune it
+                    to_expire.append(entry)
+                else:
+                    entry.stamp = int(expire.timestamp())  # last-activity proxy
+                    alive.append(entry)
+            alive.sort(key=lambda entry: entry.stamp)
+            overflow = len(alive) + 1 - max_sessions  # +1: the session being tracked
+            if overflow > 0:
+                to_expire.extend(alive[:overflow])
+                alive = alive[overflow:]
+
+        props[consts.auth.WEB_SESSIONS_KEY] = [entry.to_dict() for entry in alive] + [
+            types.auth.WebSessionEntry(session_key=session_key, stamp=int(time.time())).to_dict()
+        ]
+
+    for entry in to_expire:
+        _delete_web_session(entry)
+        logger.info(
+            "Expelled web session %s of user %s (max concurrent web sessions: %s)",
+            entry.session_key,
+            user.name,
+            max_sessions,
+        )
+
+
+def untrack_web_session(user: models.User, session_key: str) -> None:
+    """Remove a web session from the user's registry without deleting it (logout).
+
+    The caller is flushing the session itself; this only keeps the bounded LRU
+    registry clean of dead keys.
+    """
+    if not session_key:
+        return
+    with user.properties as props:
+        props[consts.auth.WEB_SESSIONS_KEY] = [
+            entry.to_dict() for entry in _read_web_sessions(props) if entry.session_key != session_key
+        ]
+
+
+def revoke_user_web_sessions(user: models.User, keep_session_key: str | None = None) -> None:
+    """Delete all tracked web sessions of a user (and their derived REST sessions).
+
+    Used when the user's password changes: every web session is invalidated,
+    which is also the "logout everywhere" primitive.  ``keep_session_key``
+    allows leaving the current session alive (e.g. a user changing their own
+    password must not be logged out by their own change).
+    """
+    with user.properties as props:
+        all_entries = _read_web_sessions(props)
+        entries = [entry for entry in all_entries if entry.session_key != keep_session_key]
+        # Keep only the current one (if any) in the registry
+        props[consts.auth.WEB_SESSIONS_KEY] = [
+            entry.to_dict() for entry in all_entries if entry.session_key == keep_session_key
+        ]
+
+    for entry in entries:
+        _delete_web_session(entry)
+    if entries:
+        logger.info("Revoked %s web session(s) of user %s", len(entries), user.name)
+
+
 def weblogin(
     request: "types.requests.ExtendedHttpRequest",
     response: HttpResponse | None,
@@ -435,6 +576,14 @@ def weblogin(
     request.session[consts.auth.SESSION_PASS_KEY] = codecs.encode(
         CryptoManager.manager().symmetric_encrypt(password, cookie), "base64"
     ).decode()  # as str
+
+    # Register this web session in the user's bounded LRU registry, expelling
+    # the oldest ones beyond MAX_CONCURRENT_WEB_SESSIONS (root is not a DB
+    # user, it has no properties storage; its session is not tracked)
+    if user.id != consts.auth.ROOT_ID:
+        if not request.session.session_key:
+            request.session.save()  # generate a stable key now, to track it
+        track_web_session(user, request.session.session_key or "")
 
     request.principal = types.auth.AuthenticatedPrincipal.user_session(user)
     return True
@@ -556,6 +705,11 @@ def weblogout(
                 )
             authenticator.hook_web_logout(username, request, HttpResponseRedirect(exit_url or exit_page))
     finally:
+        # Remove this session from the user's tracked-web-sessions registry
+        # (it is about to be flushed; leaving it would only accumulate dead
+        # entries until the LRU expels them anyway)
+        if request.user and request.user.id != consts.auth.ROOT_ID:
+            untrack_web_session(request.user, request.session.session_key or "")
         # Revoke the derived REST session (if any) together with the web one
         derived_key = request.session.get(consts.auth.SESSION_REST_TOKEN_KEY, None)
         if derived_key:

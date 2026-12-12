@@ -87,6 +87,12 @@ SESSION_USER_KEY: typing.Final[str] = "uk"
 # authorized (MFA included) and only for staff/admin users (see
 # ``uds.web.util.configjs``).
 SESSION_REST_TOKEN_KEY: typing.Final[str] = "rtk"
+# Key (in the properties table, owner=user) holding the list of currently
+# active WEB session keys for the user (bounded, LRU).  Used to expel old
+# sessions on login and to revoke every web session when the password
+# changes.  Only web sessions are tracked: cookieless ``auth/login`` (via
+# "rest") sessions are service credentials and may run concurrently.
+WEB_SESSIONS_KEY: typing.Final[str] = "web_sessions"
 SESSION_PASS_KEY: typing.Final[str] = "pk"  # nosec: this is not a password but a cookie to store encrypted data
 SESSION_EXPIRY_KEY: typing.Final[str] = "ek"
 SESSION_AUTHORIZED_KEY: typing.Final[str] = "ak"

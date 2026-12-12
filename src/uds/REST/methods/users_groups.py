@@ -50,6 +50,7 @@ from django.utils.translation import gettext as _
 from uds.core import consts
 from uds.core import exceptions
 from uds.core import types
+from uds.core.auths.auth import revoke_user_web_sessions
 from uds.core.auths.user import User as AUser
 from uds.core.managers.crypto import CryptoManager
 from uds.core.types.states import State
@@ -360,6 +361,20 @@ class Users(DetailHandler[UserItem]):
                         fields
                     )
                     user.save()
+                    if "password" in fields:
+                        # Password changed: every tracked web session of this
+                        # user is revoked (along with the derived REST token).
+                        # If the user changed their own password, the session
+                        # serving the request is kept; when an admin resets
+                        # someone else's, all web sessions die.
+                        current = getattr(self._request, "rest_web_session", None)
+                        keep = current.session_key if (current is not None and user == self._user) else None
+                        revoke_user_web_sessions(user, keep_session_key=keep)
+                        user.log(
+                            "Password changed: previous web sessions revoked",
+                            types.log.LogLevel.INFO,
+                            types.log.LogSource.REST,
+                        )
 
                 logger.debug("User parent: %s", user.parent)
                 # If internal auth, and not a child user, save groups

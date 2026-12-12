@@ -29,6 +29,7 @@
 Author: Adolfo Gómez, dkmaster at dkmon dot com
 """
 
+import collections.abc
 import dataclasses
 import enum
 import typing
@@ -128,6 +129,30 @@ class LoginResult:
     errstr: str | None = None
     errid: int = 0
     url: str | None = None
+
+
+@dataclasses.dataclass
+class WebSessionEntry:
+    """A tracked WEB session of a user (bounded LRU registry in user properties).
+
+    The derived REST session is not referenced here: its key lives inside the
+    web session itself (``SESSION_REST_TOKEN_KEY``), read at revocation time.
+    Serialized as a dict via ``to_dict``/``from_dict`` (the properties table
+    holds plain JSON).
+    """
+
+    session_key: str
+    stamp: int = 0  # creation epoch (unix seconds), LRU ordering
+
+    def to_dict(self) -> dict[str, typing.Any]:
+        return {"session_key": self.session_key, "stamp": self.stamp}
+
+    @staticmethod
+    def from_dict(data: collections.abc.Mapping[str, typing.Any]) -> "WebSessionEntry":
+        return WebSessionEntry(
+            session_key=str(data.get("session_key", "")),
+            stamp=int(data.get("stamp", 0) or 0),
+        )
 
 
 class PrincipalKind(enum.Enum):

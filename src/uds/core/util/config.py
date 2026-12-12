@@ -975,6 +975,17 @@ class GlobalConfig:
         help=_("Max session length for User"),
         group=Config.GroupType.SESSIONS,
     )
+    MAX_CONCURRENT_WEB_SESSIONS: Config.Value = Config.section(Config.SectionType.SECURITY).value(
+        "Max concurrent web sessions",
+        "3",
+        type=Config.FieldType.NUMERIC,
+        help=_(
+            "Number of simultaneous web (browser) sessions kept active per user. Older sessions are expelled "
+            "on new logins beyond this number. 1 means 'one session per user'. Does not affect API tokens or "
+            "REST logins (auth/login), which always run concurrently"
+        ),
+        group=Config.GroupType.SESSIONS,
+    )
 
     RELOAD_TIME: Config.Value = Config.section(Config.SectionType.GLOBAL).value(
         "Page reload Time",
