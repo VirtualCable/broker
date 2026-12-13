@@ -197,6 +197,12 @@ class PoolCapabilitiesGatesTest(rest.test.RESTTestCase):
         response = self.client.rest_get(f"servicespools/{pool.uuid}/cache/overview")
         self.assertEqual(response.status_code, 200)
 
+    def test_cache_tableinfo_styles_rows_by_state(self) -> None:
+        pool = self._pool(caching=True)
+        response = self.client.rest_get(f"servicespools/{pool.uuid}/cache/tableinfo")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["row_style"], {"prefix": "row-state-", "field": "state"})
+
     def test_cache_overview_items_carry_cache_level(self) -> None:
         pool = self._pool(caching=True)
         publication = services_fixtures.create_db_publication(pool)
