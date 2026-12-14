@@ -518,6 +518,42 @@ class FixedServiceTest(UDSTestCase):
         with self.assertRaises(exceptions.ui.ValidationError):
             service.initialize({"machines": "m3"})
 
+    def test_retryable_error_while_destroying_keeps_the_operation_running(self) -> None:
+        # The RETRY is consumed later by check_state(). Reporting FINISHED here would let the
+        # caller drop the user service while its machine is still referenced
+        _prov, service, userservice = self.create_elements()
+        userservice._vmid = "vmid"
+        with mock.patch.object(
+            service, "snapshot_recovery", side_effect=exceptions.services.generics.RetryableError("try later")
+        ):
+            self.assertEqual(userservice.destroy(), types.states.TaskState.RUNNING)
+        self.assertEqual(userservice._queue[0], types.services.Operation.RETRY)
+        self.assertEqual(userservice._vmid, "vmid")
+
+    def test_retryable_error_running_out_of_retries_ends_in_error(self) -> None:
+        # Once the retries are exhausted the operation ends in ERROR
+        _prov, service, userservice = self.create_elements()
+        userservice._vmid = "vmid"
+        with service._assigned_access() as assigned_machines:
+            assigned_machines.add("vmid")  # assigned to the user service, as deploy does
+        with (
+            mock.patch.object(fixtures.FixedTestingUserService, "max_retries", 2),
+            mock.patch.object(
+                service,
+                "snapshot_recovery",
+                side_effect=exceptions.services.generics.RetryableError("try later"),
+            ),
+        ):
+            state = userservice.destroy()
+            for _ in limited_iterator(lambda: state == types.states.TaskState.RUNNING, limit=32):
+                userservice.unmarshal(userservice.marshal())  # As done by worker, to simulate the step-by-step
+                state = userservice.check_state()
+
+        self.assertEqual(state, types.states.TaskState.ERROR)
+        self.assertEqual(userservice.error_reason(), "Max retries reached")
+        self.assertEqual(userservice._vmid, "vmid")
+        service.mock.remove_and_free_machine.assert_not_called()
+
     def test_userservice_error_free_failure_is_error(self) -> None:
         # If returning the machine to the pool fails, ERROR is returned and the
         # machine stays out of the pool (admin must add it back manually)

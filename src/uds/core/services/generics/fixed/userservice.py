@@ -27,6 +27,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import abc
@@ -230,8 +231,12 @@ class FixedUserService(services.UserService, autoserializable.AutoSerializable, 
 
             return types.states.TaskState.RUNNING
         except exceptions.services.generics.RetryableError:
-            # This is a retryable error, so we will retry later
-            return self.retry_later()
+            # This is a retryable error, so we will retry later. check_state() consumes the RETRY
+            # queued by retry_later(), so the operation keeps running unless the retries are exhausted
+            retry_state = self.retry_later()
+            if retry_state == types.states.TaskState.FINISHED:
+                return types.states.TaskState.RUNNING
+            return retry_state
         except Exception as e:
             logger.exception("Unexpected FixedUserService exception")
             return self.error(str(e))
