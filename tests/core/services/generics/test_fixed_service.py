@@ -238,6 +238,95 @@ class FixedServiceTest(UDSTestCase):
         _prov, service, userservice = self.create_elements()
         self.check_iterations(service, userservice, EXPECTED_DEPLOY_ITERATIONS_INFO, removal=False)
 
+    def test_assign_from_assignables(self) -> None:
+        _prov, service, _userservice = self.create_elements()
+        service.machines.value = ["m1", "m2"]
+        userservice_instance = mock.MagicMock()
+        userservice_instance.assign.return_value = types.states.TaskState.FINISHED
+
+        self.assertEqual(
+            service_fixed.FixedService.assign_from_assignables(
+                service, "m1", models.User(), userservice_instance
+            ),
+            types.states.TaskState.FINISHED,
+        )
+        userservice_instance.assign.assert_called_once_with("m1")
+        with service.storage.as_dict() as d:
+            self.assertEqual(set(d.get(service_fixed.ASSIGNED_VMS_STORAGE_KEY, set())), {"m1"})
+
+        # Already assigned machine is rejected
+        userservice_instance.error.return_value = types.states.TaskState.ERROR
+        self.assertEqual(
+            service_fixed.FixedService.assign_from_assignables(
+                service, "m1", models.User(), userservice_instance
+            ),
+            types.states.TaskState.ERROR,
+        )
+        userservice_instance.error.assert_called_once()
+
+        # Machine not in the configured machines list is rejected
+        userservice_instance.error.reset_mock()
+        self.assertEqual(
+            service_fixed.FixedService.assign_from_assignables(
+                service, "unknown", models.User(), userservice_instance
+            ),
+            types.states.TaskState.ERROR,
+        )
+        userservice_instance.error.assert_called_once()
+
+    def test_assign_from_assignables_error_returns_machine_to_pool(self) -> None:
+        _prov, service, userservice = self.create_elements()
+        service.machines.value = ["m1"]
+
+        def _remove_and_free(vmid: str) -> types.states.TaskState:
+            return service_fixed.FixedService.remove_and_free(service, vmid)
+
+        with (
+            mock.patch.object(service, "get_mac", side_effect=Exception("Create failed")),
+            mock.patch.object(service, "remove_and_free", side_effect=_remove_and_free),
+        ):
+            state = service_fixed.FixedService.assign_from_assignables(
+                service, "m1", models.User(), userservice
+            )
+
+        self.assertEqual(state, types.states.TaskState.ERROR)
+        self.assertEqual(userservice.error_reason(), "Create failed")
+        with service.storage.as_dict() as d:
+            self.assertEqual(set(d.get(service_fixed.ASSIGNED_VMS_STORAGE_KEY, set())), set())
+
+    def test_assign_from_assignables_exception_rolls_back(self) -> None:
+        _prov, service, _userservice = self.create_elements()
+        service.machines.value = ["m1"]
+        userservice_instance = mock.MagicMock()
+        userservice_instance.assign.side_effect = RuntimeError("Boom")
+
+        with self.assertRaisesRegex(RuntimeError, "Boom"):
+            service_fixed.FixedService.assign_from_assignables(
+                service, "m1", models.User(), userservice_instance
+            )
+
+        with service.storage.as_dict() as d:
+            self.assertEqual(set(d.get(service_fixed.ASSIGNED_VMS_STORAGE_KEY, set())), set())
+
+    def test_assign_from_assignables_exception_after_error_does_not_mask(self) -> None:
+        _prov, service, _userservice = self.create_elements()
+        service.machines.value = ["m1"]
+        userservice_instance = mock.MagicMock()
+
+        def _fail(vmid: str) -> types.states.TaskState:
+            service_fixed.FixedService.remove_and_free(service, vmid)
+            raise RuntimeError("Boom")
+
+        userservice_instance.assign.side_effect = _fail
+
+        with self.assertRaisesRegex(RuntimeError, "Boom"):
+            service_fixed.FixedService.assign_from_assignables(
+                service, "m1", models.User(), userservice_instance
+            )
+
+        with service.storage.as_dict() as d:
+            self.assertEqual(set(d.get(service_fixed.ASSIGNED_VMS_STORAGE_KEY, set())), set())
+
     def test_service_deploy_no_machine(self) -> None:
         _prov, service, userservice = self.create_elements()
         service.available_machines_number = 2

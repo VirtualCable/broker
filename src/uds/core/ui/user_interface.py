@@ -1223,7 +1223,7 @@ class gui:
                     if callable(self._field_info.choices)
                     else self._field_info.choices
                 )
-                return gui.as_str(choices[0].id if choices else None)
+                return gui.as_str(next(iter(choices)).id if choices else None)
             return gui.as_str(value)
 
         @value.setter

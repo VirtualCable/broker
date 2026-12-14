@@ -325,9 +325,21 @@ class FixedService(services.Service, abc.ABC):  # pylint: disable=too-many-publi
         fixed_instance = typing.cast("FixedUserService", userservice_instance)
         machines = self._get_machines_field()
         with self._assigned_access() as assigned_vms:
-            if assignable_id not in assigned_vms and assignable_id in machines.as_list():
+            is_available = assignable_id not in assigned_vms and assignable_id in machines.as_list()
+            if is_available:
                 assigned_vms.add(assignable_id)
+
+        # Out ouf the with block, so the storage is saved, now we can assign it to the user service
+        if is_available:
+            try:
                 return fixed_instance.assign(assignable_id)
+            except Exception as e:
+                logger.error("Error assigning machine: %s", e)
+                # Remove from assigned_vms, as the assignation failed.
+                # discard() because error() may have already returned the machine to the pool.
+                with self._assigned_access() as assigned_vms:
+                    assigned_vms.discard(assignable_id)
+                raise
 
         return fixed_instance.error(f"{assignable_id} not available!")
 

@@ -36,7 +36,6 @@ import typing
 from django.utils.translation import gettext_noop as _
 
 from uds.core import exceptions
-from uds.core import services
 from uds.core import types
 from uds.core.services.generics.fixed.service import FixedService
 from uds.core.services.generics.fixed.userservice import FixedUserService
@@ -47,8 +46,6 @@ from .deployment_fixed import ProxmoxUserServiceFixed
 
 # Not imported at runtime, just for type checking
 if typing.TYPE_CHECKING:
-    from uds import models
-
     from .provider import ProxmoxProvider
     from .proxmox import types as prox_types
 
@@ -152,18 +149,6 @@ class ProxmoxServiceFixed(FixedService):  # pylint: disable=too-many-public-meth
                 if k not in assigned_vms
                 and int(k) in vms  # Only machines not assigned, and that exists on provider will be available
             ]
-
-    @typing.override
-    def assign_from_assignables(
-        self, assignable_id: str, user: "models.User", userservice_instance: "services.UserService"
-    ) -> types.states.TaskState:
-        proxmox_service_instance = typing.cast(ProxmoxUserServiceFixed, userservice_instance)
-        with self._assigned_access() as assigned_vms:
-            if assignable_id not in assigned_vms:
-                assigned_vms.add(assignable_id)
-                return proxmox_service_instance.assign(assignable_id)
-
-        return proxmox_service_instance.error("VM not available!")
 
     @typing.override
     def snapshot_creation(self, userservice_instance: FixedUserService) -> None:
