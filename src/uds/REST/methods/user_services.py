@@ -420,6 +420,7 @@ class CachedUserService(AssignedUserService):
             .text_column(name="ip", title=_("IP"))
             .text_column(name="friendly_name", title=_("Friendly name"))
             .dict_column(name="state", title=_("State"), dct=State.literals_dict())
+            .row_style(prefix="row-state-", field="state")
             .with_field_mappings(revision="deployed_service.publications.revision")
             .with_filter_fields("creation_date", "unique_id", "friendly_name", "state")
         )
