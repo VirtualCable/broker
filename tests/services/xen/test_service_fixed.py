@@ -119,6 +119,18 @@ class TestXenFixedService(UDSTransactionTestCase):
                     userservice_instance.error.return_value,
                 )
 
+    def test_assign_from_assignables_failure_frees_the_machine(self) -> None:
+        with fixtures.patched_provider() as provider:
+            service = fixtures.create_service_fixed(provider=provider)
+            vmid: str = typing.cast(list[str], fixtures.SERVICE_FIXED_VALUES_DICT["machines"])[0]
+            userservice_instance = mock.MagicMock()
+            userservice_instance.assign.side_effect = service.remove_and_free
+
+            service.assign_from_assignables(vmid, mock.MagicMock(), userservice_instance)
+
+            with service._assigned_access() as assigned_vms:
+                self.assertNotIn(vmid, assigned_vms)
+
     def test_get_and_assign(self) -> None:
         with fixtures.patched_provider() as provider:
             service = fixtures.create_service_fixed(provider=provider)
