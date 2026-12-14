@@ -1,18 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<g id="outer-rim">
-    <circle cx="497" cy="497" r="493" fill="#171b22"/>
-    <circle cx="497" cy="497" r="484" fill="#d7d9dd"/>
-    <circle cx="497" cy="497" r="474" fill="#3c4653" stroke="#080c12" stroke-width="10"/>
-  </g>
-  <g id="button-face">
-    <circle cx="497" cy="497" r="464" fill="#122e60" stroke="#f0f3fa" stroke-width="9"/>
-  </g>
-  <g id="inner-bezel">
-    <circle cx="497" cy="497" r="453" fill="#0b2b62" stroke="#7f94bc" stroke-width="8"/>
-    <path d="M64 401C90 227 254 86 444 73 612 61 768 143 851 277 765 151 617 79 452 87 267 95 107 221 64 401Z" fill="#b8c8df" opacity=".65"/>
-  </g>
-  <g id="cross-symbol">
-    <path d="M227 309H412L485 407 631 309H823L580 499 693 693H510L433 591 301 693H109L389 467Z" fill="#fff" stroke="#f7fbff" stroke-width="9" stroke-linejoin="round"/>
-    <path d="M233 311H410L486 410 634 311H813L565 499 678 683H516L437 585 299 683H119L395 467Z" fill="#fff"/>
-  </g>
+  <defs>
+    <linearGradient id="disc" gradientUnits="userSpaceOnUse" x1="0" y1="53.33" x2="0" y2="947.20"><stop offset="0.0000" stop-color="#0a156c"/><stop offset="0.0167" stop-color="#9ca8cd"/><stop offset="0.0358" stop-color="#a4aad0"/><stop offset="0.0597" stop-color="#8d93c2"/><stop offset="0.0835" stop-color="#747db6"/><stop offset="0.1074" stop-color="#5d68ac"/><stop offset="0.1313" stop-color="#4452a2"/><stop offset="0.1551" stop-color="#2a3c99"/><stop offset="0.1790" stop-color="#142a93"/><stop offset="0.2029" stop-color="#071f91"/><stop offset="0.2267" stop-color="#031f93"/><stop offset="0.2506" stop-color="#002097"/><stop offset="0.2745" stop-color="#00249c"/><stop offset="0.2983" stop-color="#0026a1"/><stop offset="0.3222" stop-color="#0026a3"/><stop offset="0.3938" stop-color="#0032b3"/><stop offset="0.4177" stop-color="#0036b7"/><stop offset="0.4415" stop-color="#0038bc"/><stop offset="0.4654" stop-color="#003bc1"/><stop offset="0.4893" stop-color="#003fc8"/><stop offset="0.5131" stop-color="#0041cd"/><stop offset="0.5370" stop-color="#0045d2"/><stop offset="0.5609" stop-color="#0048d5"/><stop offset="0.6086" stop-color="#004edf"/><stop offset="0.6325" stop-color="#0051e4"/><stop offset="0.6563" stop-color="#0055e9"/><stop offset="0.7041" stop-color="#005af1"/><stop offset="0.7279" stop-color="#005df6"/><stop offset="0.7518" stop-color="#0060fb"/><stop offset="0.7757" stop-color="#0065ff"/><stop offset="0.7995" stop-color="#0072fe"/><stop offset="0.8234" stop-color="#0080fe"/><stop offset="0.8473" stop-color="#018efe"/><stop offset="0.8711" stop-color="#069cfd"/><stop offset="0.8950" stop-color="#0faaf9"/><stop offset="0.9189" stop-color="#1cb4f3"/><stop offset="0.9427" stop-color="#34baed"/><stop offset="0.9666" stop-color="#189cdc"/><stop offset="0.9952" stop-color="#4185ac"/></linearGradient>
+    <linearGradient id="ring" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="989.87"><stop offset="0.0" stop-color="#9a9aa0"/><stop offset="0.35" stop-color="#b9b9bf"/><stop offset="0.62" stop-color="#9c9ca1"/><stop offset="1.0" stop-color="#56565c"/></linearGradient>
+    <linearGradient id="ringshade" gradientUnits="userSpaceOnUse" x1="0" y1="-2.13" x2="0" y2="992.00"><stop offset="0" stop-color="#000000" stop-opacity="0.26"/><stop offset="0.45" stop-color="#000000" stop-opacity="0.05"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.05"/></linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="236.61" y1="0" x2="704.00" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.28" stop-color="#f2f5ff" stop-opacity="0.2"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0.2"/><stop offset="0.72" stop-color="#f2f5ff" stop-opacity="0.2"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+    <radialGradient id="shadow" gradientUnits="userSpaceOnUse" cx="490.67" cy="946.00" r="280.00"><stop offset="0" stop-color="#000000" stop-opacity="0.45"/><stop offset="0.55" stop-color="#000000" stop-opacity="0.18"/><stop offset="1" stop-color="#000000" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="490.67" cy="946.00" rx="268.00" ry="70.00" fill="url(#shadow)"/>
+  <circle cx="497.07" cy="494.93" r="497.07" fill="url(#ring)"/>
+  <path fill="url(#ringshade)" fill-rule="evenodd" d="M0.00 494.93a497.07 497.07 0 1 0 994.13 0a497.07 497.07 0 1 0 -994.13 0ZM44.80 494.93a452.27 452.27 0 1 0 904.53 0a452.27 452.27 0 1 0 -904.53 0Z"/>
+  <circle cx="497.07" cy="494.93" r="452.27" fill="url(#disc)"/>
+  <path fill="url(#rim)" d="M236.61 173.30A413.87 413.87 0 0 1 704.00 136.51L682.67 173.46A371.20 371.20 0 0 0 263.46 206.46Z"/>
+  <path fill="#f7f8fa" d="M258.13 298.67 441.60 298.67 740.27 704.00 571.73 704.00Z"/>
+  <path fill="#f7f8fa" d="M654.93 298.67 861.87 298.67 339.20 704.00 128.00 704.00Z"/>
 </svg>

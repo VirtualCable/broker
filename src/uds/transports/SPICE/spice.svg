@@ -1,77 +1,88 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="case" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#fafafa"/>
-      <stop offset=".35" stop-color="#d4d5d1"/>
-      <stop offset="1" stop-color="#a7aaa3"/>
+    <clipPath id="pod"><path d="M192 368 Q416 192 672 96 Q720 160 672 208 Q448 304 192 368 Z"/></clipPath>
+    <linearGradient id="plateFace" gradientUnits="userSpaceOnUse" x1="456" y1="96" x2="456" y2="704">
+      <stop offset="0" stop-color="#dcdcdc"/>
+      <stop offset="1" stop-color="#b0b2af"/>
     </linearGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="#fafafa"/>
-      <stop offset="1" stop-color="#9a9e94"/>
+    <linearGradient id="plateBevel" gradientUnits="userSpaceOnUse" x1="456" y1="80" x2="456" y2="720">
+      <stop offset="0" stop-color="#f4f5f2"/>
+      <stop offset="0.75" stop-color="#d8dad6"/>
+      <stop offset="1" stop-color="#aeb0ac"/>
     </linearGradient>
-    <linearGradient id="warm-edge" x1="0" y1="1" x2="1" y2="0">
-      <stop stop-color="#b7a14b"/>
-      <stop offset=".55" stop-color="#e0a66a"/>
-      <stop offset="1" stop-color="#e3b99b"/>
+    <linearGradient id="pepper" gradientUnits="userSpaceOnUse" x1="192" y1="368" x2="672" y2="96">
+      <stop offset="0" stop-color="#fb4c22"/>
+      <stop offset="0.35" stop-color="#ef401c"/>
+      <stop offset="0.7" stop-color="#e53316"/>
+      <stop offset="1" stop-color="#d92a12"/>
     </linearGradient>
-    <linearGradient id="connector" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#f5f5ed"/>
-      <stop offset=".5" stop-color="#d7d9cc"/>
-      <stop offset="1" stop-color="#a4aa98"/>
+    <linearGradient id="pepperEdge" gradientUnits="userSpaceOnUse" x1="192" y1="368" x2="672" y2="96">
+      <stop offset="0" stop-color="#c04026"/>
+      <stop offset="0.25" stop-color="#b32a1a"/>
+      <stop offset="1" stop-color="#a51f12"/>
+    </linearGradient>
+    <linearGradient id="pepperHi" gradientUnits="userSpaceOnUse" x1="455" y1="220" x2="584" y2="155">
+      <stop offset="0" stop-color="#e0a09c" stop-opacity="0"/>
+      <stop offset="0.25" stop-color="#f5d3cf"/>
+      <stop offset="0.6" stop-color="#fff8f6"/>
+      <stop offset="1" stop-color="#e8b0ac" stop-opacity="0.5"/>
+    </linearGradient>
+    <linearGradient id="stem" gradientUnits="userSpaceOnUse" x1="668" y1="100" x2="752" y2="166">
+      <stop offset="0" stop-color="#9ada5c"/>
+      <stop offset="0.5" stop-color="#7bc24a"/>
+      <stop offset="1" stop-color="#5e9c33"/>
+    </linearGradient>
+    <linearGradient id="block" gradientUnits="userSpaceOnUse" x1="368" y1="320" x2="560" y2="512">
+      <stop offset="0" stop-color="#232a2c"/>
+      <stop offset="1" stop-color="#383d3f"/>
+    </linearGradient>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="472" y1="448" x2="472" y2="512">
+      <stop offset="0" stop-color="#56533a"/>
+      <stop offset="0.25" stop-color="#8f8a30"/>
+      <stop offset="0.5" stop-color="#c2b115"/>
+      <stop offset="0.75" stop-color="#c2b115"/>
+      <stop offset="1" stop-color="#3c3d36"/>
+    </linearGradient>
+    <linearGradient id="plugFace" gradientUnits="userSpaceOnUse" x1="700" y1="570" x2="880" y2="740">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#f2f3f0"/>
+      <stop offset="1" stop-color="#d6d8d3"/>
+    </linearGradient>
+    <linearGradient id="plugSide" gradientUnits="userSpaceOnUse" x1="640" y1="570" x2="712" y2="740">
+      <stop offset="0" stop-color="#e6e7e2"/>
+      <stop offset="1" stop-color="#bdbfba"/>
+    </linearGradient>
+    <linearGradient id="cable" gradientUnits="userSpaceOnUse" x1="850" y1="700" x2="120" y2="850">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.6" stop-color="#f2f3ef"/>
+      <stop offset="1" stop-color="#d8dad3"/>
     </linearGradient>
   </defs>
-  <g id="background">
-    <path fill="#fefefd" d="M0 0H1024V1024H0Z"/>
+
+  <path fill="url(#plateBevel)" d="M152 64 H760 A40 40 0 0 1 800 104 V696 A40 40 0 0 1 760 736 H152 A40 40 0 0 1 112 696 V104 A40 40 0 0 1 152 64 Z"/>
+  <path fill="url(#plateFace)" d="M152 96 H760 A8 8 0 0 1 768 104 V696 A8 8 0 0 1 760 704 H152 A8 8 0 0 1 144 696 V104 A8 8 0 0 1 152 96 Z"/>
+
+  <path fill="url(#block)" d="M440 320 H488 A8 8 0 0 1 496 328 V368 H560 V512 H368 V368 H432 V328 A8 8 0 0 1 440 320 Z"/>
+  <path fill="url(#gold)" d="M400 448 H544 V512 H400 Z"/>
+  <path fill="#55543a" d="M384 464 H400 V496 H384 Z M544 464 H560 V496 H544 Z"/>
+  <path fill="#8f8420" fill-opacity="0.55" d="M416 464 H432 V496 H416 Z M464 464 H480 V496 H464 Z M512 464 H528 V496 H512 Z"/>
+
+  <g clip-path="url(#pod)">
+    <path fill="url(#pepper)" d="M192 368 Q416 192 672 96 Q720 160 672 208 Q448 304 192 368 Z"/>
+    <path fill="none" stroke="url(#pepperEdge)" stroke-width="26" d="M192 368 Q416 192 672 96"/>
+    <path fill="none" stroke="#fb4c22" stroke-width="28" d="M672 208 Q448 304 192 368"/>
+    <path fill="none" stroke="url(#pepperHi)" stroke-width="18" stroke-linecap="round" d="M455 220 Q518 185 584 155"/>
   </g>
-  <g id="device-shadow">
-    <path fill="#6b6d62" opacity=".14" d="M183 85H739C785 85 819 119 819 165V678C819 725 785 755 745 755H183C137 755 105 721 105 674V162C105 117 132 85 183 85Z"/>
-  </g>
-  <g id="device-case">
-    <path fill="url(#rim)" stroke="#777b72" stroke-width="9" d="M188 77H734C774 77 802 105 802 145V668C802 708 774 734 734 734H188C145 734 119 706 119 666V145C119 107 146 77 188 77Z"/>
-    <path fill="url(#case)" stroke="#f8f8f3" stroke-width="10" d="M192 93H733C762 93 784 115 784 145V662C784 692 762 713 733 713H192C160 713 139 692 139 660V149C139 119 160 93 192 93Z"/>
-    <path fill="#fff" opacity=".45" d="M192 101H731C747 101 757 106 764 115H194C167 115 149 133 149 162V653H142V151C142 123 162 101 192 101Z"/>
-  </g>
-  <g id="display-surround">
-    <path fill="#8f9489" d="M339 320H584V532H339Z"/>
-    <path fill="#b4b7ad" d="M354 330H572V519H354Z"/>
-    <path fill="#3e443a" d="M364 341H563V512H364Z"/>
-  </g>
-  <g id="illuminated-display">
-    <path fill="#db3b21" d="M183 383C279 324 370 257 462 191 523 147 590 115 643 102 687 93 728 102 741 137 754 171 733 202 695 220L183 388Z"/>
-    <path fill="#f55c36" d="M205 376C314 314 393 254 487 196 555 154 617 126 666 118 700 113 722 122 726 141 686 126 635 140 585 163 481 209 393 286 297 339Z"/>
-    <path fill="#ffd9b7" d="M303 309C388 252 468 194 547 156 597 132 645 117 681 122 642 126 599 143 555 165 478 202 399 259 329 304Z"/>
-    <path fill="#ffac7b" d="M184 386 697 214C713 208 724 199 733 188 729 203 720 215 706 222L185 393Z"/>
-  </g>
-  <g id="display-markings" fill="#edc32b">
-    <path d="M386 443H400V460H386ZM410 443H424V460H410ZM433 443H447V460H433ZM455 443H471V460H455ZM479 443H494V460H479ZM503 443H517V460H503Z"/>
-    <path d="M401 466H415V481H401ZM424 466H437V481H424ZM447 466H461V481H447ZM470 466H484V481H470ZM492 466H507V481H492Z"/>
-  </g>
-  <g id="usb-cable-shadow">
-    <path fill="#777e6c" opacity=".35" d="M245 764C208 767 189 790 201 821 209 842 231 851 267 851L268 830C241 831 226 822 224 809 222 798 230 790 249 788Z"/>
-  </g>
-  <g id="usb-cable">
-    <path fill="#eef0e6" stroke="#8e9584" stroke-width="8" d="M230 761 251 762 254 797C256 813 265 820 282 819L1024 827V861L281 855C238 855 216 838 216 803Z"/>
-    <path fill="#fff" d="M232 767 242 767 245 801C247 820 259 830 283 830L1016 837V845L281 838C250 837 233 824 233 801Z"/>
-  </g>
-  <g id="connector-shadow">
-    <path fill="#7e8574" opacity=".3" d="M621 585 706 567 874 605 875 674 797 704 792 782 711 804 641 739Z"/>
-  </g>
-  <g id="usb-housing">
-    <path fill="url(#connector)" stroke="#929b84" stroke-width="9" stroke-linejoin="round" d="M616 575 707 557 863 588 865 662 781 693 781 767 711 787 643 727Z"/>
-    <path fill="#f8f9f0" d="M616 575 708 557 863 588 774 612Z"/>
-    <path fill="#e4e7d9" stroke="#a6ad97" stroke-width="6" d="M641 591 773 624 771 747 712 765 661 715Z"/>
-    <path fill="#bcc3ab" d="M777 619 863 594V662L777 690Z"/>
-    <path fill="#f7f8ee" d="M628 579 651 585 673 723 714 764 711 779 659 725Z"/>
-  </g>
-  <g id="connector-plug">
-    <path fill="#969f85" d="M707 632 833 611 873 630 872 676 773 703 776 760 710 773Z"/>
-    <path fill="#e1e5d4" stroke="#a3ac92" stroke-width="6" stroke-linejoin="round" d="M707 632 775 650 873 630 872 666 774 694 775 756 714 770Z"/>
-    <path fill="#f8f9ef" d="M707 632 828 611 873 630 775 650Z"/>
-    <path fill="#b3bca3" d="M780 654 869 634 868 665 780 687Z"/>
-    <path fill="#f7f8ed" d="M718 646 767 659 768 748 722 757Z"/>
-  </g>
-  <g id="cable-details">
-    <path fill="#b0b69f" d="M295 824 308 824 309 841 297 841ZM345 826 358 826 358 844 346 843ZM395 827 408 827 408 845 395 844ZM445 828 458 828 458 846 445 845ZM495 829 508 829 508 847 495 847ZM545 830 558 830 558 848 545 847ZM595 831 608 831 608 849 595 848ZM645 832 658 832 658 850 645 849ZM695 833 708 833 708 851 695 851ZM745 834 758 834 758 852 745 852ZM795 835 808 835 808 853 795 853ZM845 836 858 836 858 854 845 854ZM895 837 908 837 908 855 895 855ZM945 837 958 837 958 855 945 855Z"/>
-    <path fill="#e3e7d7" d="M973 835 1017 830V846L973 853Z"/>
-  </g>
+  <path fill="url(#stem)" d="M672 112 C692 104 724 102 744 110 C754 114 752 128 740 138 C722 152 700 162 686 158 C674 155 668 142 668 128 C668 120 669 115 672 112 Z"/>
+
+  <path fill="url(#plugSide)" d="M636 570 L716 602 V740 L636 706 Z"/>
+  <path fill="url(#plugFace)" d="M716 602 L898 574 V716 L716 740 Z"/>
+  <path fill="#f9faf7" d="M636 570 L812 546 L898 574 L716 602 Z"/>
+  <path fill="#d8d9d4" d="M742 648 H824 V700 A41 41 0 0 1 742 700 Z"/>
+  <path fill="#4e4f48" d="M752 656 H814 V700 A31 31 0 0 1 752 700 Z"/>
+  <path fill="#33342c" d="M764 664 H802 V700 A19 19 0 0 1 764 700 Z"/>
+
+  <path fill="none" stroke="#c9cbc5" stroke-width="42" stroke-linecap="round" d="M866 700 C916 762 924 844 852 888 C742 924 480 916 280 886 C160 868 96 842 100 808 C102 788 118 774 142 768"/>
+  <path fill="none" stroke="url(#cable)" stroke-width="32" stroke-linecap="round" d="M866 700 C916 762 924 844 852 888 C742 924 480 916 280 886 C160 868 96 842 100 808 C102 788 118 774 142 768"/>
+  <path fill="#7bc24a" d="M132 758 C116 764 106 784 112 800 C118 816 138 812 144 796 C150 780 146 760 138 754 Z"/>
 </svg>
