@@ -86,7 +86,9 @@ class Connection(Handler):
         # We look for services for this authenticator groups. User is logged in in just 1 authenticator, so his groups must coincide with those assigned to ds
         # ``request.user`` and ``request.principal`` are kept in sync by ``Handler``,
         # so the downstream web helpers can read either of them.
-        return Connection.result(result=self.filter_odata_data(services.get_services_info_dict(self._request)))
+        info = services.get_services_info_dict(self._request)
+        info["services"] = self.filter_odata_data(info["services"])
+        return Connection.result(result=info)
 
     def connection(self, id_service: str, id_transport: str, skip: str = "") -> dict[str, typing.Any]:
         skip_check = skip in ("doNotCheck", "do_not_check", "no_check", "nocheck", "skip_check")
