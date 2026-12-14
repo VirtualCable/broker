@@ -29,162 +29,169 @@
 Author: Adolfo Gómez, dkmaster at dkmon dot com
 """
 
-import logging
-import typing
+# import logging
+# import typing
 
-from django.utils import timezone
+# from django.utils import timezone
 
-from uds.core import consts
-from uds.core import exceptions
-from uds.core import types
-from uds.core.exceptions.services import ServiceNotReadyError
-from uds.core.managers.crypto import CryptoManager
-from uds.core.managers.userservice import UserServiceManager
-from uds.core.util.rest.tools import match_args
-from uds.REST import Handler
-from uds.web.util import services
+# from uds.core import consts
+# from uds.core import exceptions
+# from uds.core import types
+# from uds.core.exceptions.services import ServiceNotReadyError
+# from uds.core.managers.crypto import CryptoManager
+# from uds.core.managers.userservice import UserServiceManager
+# from uds.core.util.rest.tools import match_args
+# from uds.REST import Handler
+# from uds.web.util import services
 
-logger: logging.Logger = logging.getLogger(__name__)
+# logger: logging.Logger = logging.getLogger(__name__)
 
 
-# Enclosed methods under /connection path
-class Connection(Handler):
-    """
-    Processes actor requests
-    """
+# # Enclosed methods under /connection path
+# # class Connection(Handler):
 
-    ROLE = consts.Role.USER
 
-    @staticmethod
-    def result(
-        result: typing.Any = None,
-        error: str | int | None = None,
-        error_code: int = 0,
-        is_retrayable: bool = False,
-    ) -> dict[str, typing.Any]:
-        """
-        Helper method to create a "result" set for connection response
-        :param result: Result value to return (can be None, in which case it is converted to empty string '')
-        :param error: If present, This response represents an error. Result will contain an "Explanation" and error contains the error code
-        :return: A dictionary, suitable for response to Caller
-        """
-        result = result if result is not None else ""
-        res = {"result": result, "date": timezone.localtime()}
-        if error:
-            if isinstance(error, int):
-                error = types.errors.Error.from_int(error).message
-            error = str(error)  # Ensure error is an string
-            if error_code != 0:
-                error += f" (code {error_code:04X})"
-            res["error"] = error
+# class Connection:
+#     """
+#     Note: This seems legacy code unused. Currendly, not removed but disabled (Does not derive from Handler, so it is not registered as a REST handler)
+#     """
 
-        res["retryable"] = "1" if is_retrayable else "0"
+#     ROLE = consts.Role.USER
 
-        return res
+#     @staticmethod
+#     def result(
+#         result: typing.Any = None,
+#         error: str | int | None = None,
+#         error_code: int = 0,
+#         is_retrayable: bool = False,
+#     ) -> dict[str, typing.Any]:
+#         """
+#         Helper method to create a "result" set for connection response
+#         :param result: Result value to return (can be None, in which case it is converted to empty string '')
+#         :param error: If present, This response represents an error. Result will contain an "Explanation" and error contains the error code
+#         :return: A dictionary, suitable for response to Caller
+#         """
+#         result = result if result is not None else ""
+#         res = {"result": result, "date": timezone.localtime()}
+#         if error:
+#             if isinstance(error, int):
+#                 error = types.errors.Error.from_int(error).message
+#             error = str(error)  # Ensure error is an string
+#             if error_code != 0:
+#                 error += f" (code {error_code:04X})"
+#             res["error"] = error
 
-    def service_list(self) -> dict[str, typing.Any]:
-        # We look for services for this authenticator groups. User is logged in in just 1 authenticator, so his groups must coincide with those assigned to ds
-        # ``request.user`` and ``request.principal`` are kept in sync by ``Handler``,
-        # so the downstream web helpers can read either of them.
-        info = services.get_services_info_dict(self._request)
-        info["services"] = self.filter_odata_data(info["services"])
-        return Connection.result(result=info)
+#         res["retryable"] = "1" if is_retrayable else "0"
 
-    def connection(self, id_service: str, id_transport: str, skip: str = "") -> dict[str, typing.Any]:
-        skip_check = skip in ("doNotCheck", "do_not_check", "no_check", "nocheck", "skip_check")
-        try:
-            info = UserServiceManager.manager().get_user_service_info(  # pylint: disable=unused-variable
-                self._user,
-                self._request.os,
-                self._request.ip,
-                id_service,
-                id_transport,
-                not skip_check,
-            )
-            connection_info = {
-                "username": "",
-                "password": "",
-                "domain": "",
-                "protocol": "unknown",
-                "ip": info.ip or "",
-            }
-            if info.ip:  # only will be available id doNotCheck is False
-                connection_info.update(
-                    info.transport.get_instance().get_connection_info(info.userservice, self._user, "UNKNOWN").as_dict()
-                )
-            return Connection.result(result=connection_info)
-        except ServiceNotReadyError as e:
-            # Refresh ticket and make this retrayable
-            return Connection.result(
-                error=types.errors.Error.SERVICE_IN_PREPARATION, error_code=e.code, is_retrayable=True
-            )
-        except Exception as e:
-            logger.exception("Exception")
-            return Connection.result(error=str(e))
+#         return res
 
-    def script(self, id_service: str, id_transport: str, scrambler: str, hostname: str) -> dict[str, typing.Any]:
-        try:
-            info = UserServiceManager.manager().get_user_service_info(
-                self._user, self._request.os, self._request.ip, id_service, id_transport
-            )
-            password = CryptoManager.manager().symmetric_decrypt(self.recover_value("password"), scrambler)
+#     def service_list(self) -> dict[str, typing.Any]:
+#         # We look for services for this authenticator groups. User is logged in in just 1 authenticator, so his groups must coincide with those assigned to ds
+#         # ``request.user`` and ``request.principal`` are kept in sync by ``Handler``,
+#         # so the downstream web helpers can read either of them.
+#         info = services.get_services_info_dict(self._request)
+#         info["services"] = self.filter_odata_data(info["services"])
+#         return Connection.result(result=info)
 
-            info.userservice.set_connection_source(
-                types.connections.ConnectionSource(self._request.ip, hostname)
-            )  # Store where we are accessing from so we can notify Service
+#     def connection(self, id_service: str, id_transport: str, skip: str = "") -> dict[str, typing.Any]:
+#         skip_check = skip in ("doNotCheck", "do_not_check", "no_check", "nocheck", "skip_check")
+#         try:
+#             info = UserServiceManager.manager().get_user_service_info(  # pylint: disable=unused-variable
+#                 self._user,
+#                 self._request.os,
+#                 self._request.ip,
+#                 id_service,
+#                 id_transport,
+#                 not skip_check,
+#             )
+#             connection_info = {
+#                 "username": "",
+#                 "password": "",
+#                 "domain": "",
+#                 "protocol": "unknown",
+#                 "ip": info.ip or "",
+#             }
+#             if info.ip:  # only will be available id doNotCheck is False
+#                 connection_info.update(
+#                     info.transport.get_instance()
+#                     .get_connection_info(info.userservice, self._user, "UNKNOWN")
+#                     .as_dict()
+#                 )
+#             return Connection.result(result=connection_info)
+#         except ServiceNotReadyError as e:
+#             # Refresh ticket and make this retrayable
+#             return Connection.result(
+#                 error=types.errors.Error.SERVICE_IN_PREPARATION, error_code=e.code, is_retrayable=True
+#             )
+#         except Exception as e:
+#             logger.exception("Exception")
+#             return Connection.result(error=str(e))
 
-            if not info.ip:
-                raise ServiceNotReadyError()
+#     def script(
+#         self, id_service: str, id_transport: str, scrambler: str, hostname: str
+#     ) -> dict[str, typing.Any]:
+#         try:
+#             info = UserServiceManager.manager().get_user_service_info(
+#                 self._user, self._request.os, self._request.ip, id_service, id_transport
+#             )
+#             password = CryptoManager.manager().symmetric_decrypt(self.recover_value("password"), scrambler)
 
-            transport_script = info.transport.get_instance().get_transport_script(
-                info.userservice,
-                info.transport,
-                info.ip,
-                self._request.os,
-                self._user,
-                password,
-                self._request,
-            )
+#             info.userservice.set_connection_source(
+#                 types.connections.ConnectionSource(self._request.ip, hostname)
+#             )  # Store where we are accessing from so we can notify Service
 
-            return Connection.result(result=transport_script.as_dict())
-        except ServiceNotReadyError as e:
-            # Refresh ticket and make this retrayable
-            return Connection.result(
-                error=types.errors.Error.SERVICE_IN_PREPARATION, error_code=e.code, is_retrayable=True
-            )
-        except Exception as e:
-            logger.exception("Exception")
-            return Connection.result(error=str(e))
+#             if not info.ip:
+#                 raise ServiceNotReadyError()
 
-    def get_ticket_content(self, ticketId: str) -> dict[str, typing.Any]:  # pylint: disable=unused-argument
-        return {}
+#             transport_script = info.transport.get_instance().get_transport_script(
+#                 info.userservice,
+#                 info.transport,
+#                 info.ip,
+#                 self._request.os,
+#                 self._user,
+#                 password,
+#                 self._request,
+#             )
 
-    def get_uds_link(self, id_service: str, id_transport: str) -> dict[str, typing.Any]:
-        # ``request.user`` and ``request.principal`` are kept in sync by ``Handler``,
-        # so we no longer override ``request.user`` here.
-        typing.cast(typing.Any, self._request)._cryptedpass = self.session["REST"]["password"]
-        typing.cast(typing.Any, self._request)._scrambler = self._request.META["HTTP_SCRAMBLER"]
-        link_info = services.enable_service(self._request, service_id=id_service, transport_id=id_transport)
-        if link_info["error"]:
-            return Connection.result(error=link_info["error"])
-        return Connection.result(result=link_info["url"])
+#             return Connection.result(result=transport_script.as_dict())
+#         except ServiceNotReadyError as e:
+#             # Refresh ticket and make this retrayable
+#             return Connection.result(
+#                 error=types.errors.Error.SERVICE_IN_PREPARATION, error_code=e.code, is_retrayable=True
+#             )
+#         except Exception as e:
+#             logger.exception("Exception")
+#             return Connection.result(error=str(e))
 
-    def get(self) -> dict[str, typing.Any]:
-        """
-        Processes get requests
-        """
-        logger.debug("Connection args for GET: %s", self._args)
+#     def get_ticket_content(self, ticketId: str) -> dict[str, typing.Any]:  # pylint: disable=unused-argument
+#         return {}
 
-        def error() -> dict[str, typing.Any]:
-            raise exceptions.rest.RequestError("Invalid Request")
+#     def get_uds_link(self, id_service: str, id_transport: str) -> dict[str, typing.Any]:
+#         # ``request.user`` and ``request.principal`` are kept in sync by ``Handler``,
+#         # so we no longer override ``request.user`` here.
+#         typing.cast(typing.Any, self._request)._cryptedpass = self.session["REST"]["password"]
+#         typing.cast(typing.Any, self._request)._scrambler = self._request.META["HTTP_SCRAMBLER"]
+#         link_info = services.enable_service(self._request, service_id=id_service, transport_id=id_transport)
+#         if link_info["error"]:
+#             return Connection.result(error=link_info["error"])
+#         return Connection.result(result=link_info["url"])
 
-        return match_args(
-            self._args,
-            error,
-            ((), self.service_list),
-            (("<ticketId>",), self.get_ticket_content),
-            (("<idService>", "<idTransport>", "udslink"), self.get_uds_link),
-            (("<idService>", "<idTransport>", "<skip>"), self.connection),
-            (("<idService>", "<idTransport>"), self.connection),
-            (("<idService>", "<idTransport>", "<scrambler>", "<hostname>"), self.script),
-        )
+#     def get(self) -> dict[str, typing.Any]:
+#         """
+#         Processes get requests
+#         """
+#         logger.debug("Connection args for GET: %s", self._args)
+
+#         def error() -> dict[str, typing.Any]:
+#             raise exceptions.rest.RequestError("Invalid Request")
+
+#         return match_args(
+#             self._args,
+#             error,
+#             ((), self.service_list),
+#             (("<ticketId>",), self.get_ticket_content),
+#             (("<idService>", "<idTransport>", "udslink"), self.get_uds_link),
+#             (("<idService>", "<idTransport>", "<skip>"), self.connection),
+#             (("<idService>", "<idTransport>"), self.connection),
+#             (("<idService>", "<idTransport>", "<scrambler>", "<hostname>"), self.script),
+#         )
