@@ -27,6 +27,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Janier Rodríguez, jrodriguez at virtualcable dot es
 
 Tests for the cluster and database clock checks (uds.checks.cluster).
 """
@@ -63,8 +64,11 @@ class ClusterChecksTest(UDSTransactionTestCase):
         timezone_value: str | None = settings.TIME_ZONE,
         db_offset: float | None = 0.0,
         age: datetime.timedelta = datetime.timedelta(),
+        node_type: str | None = None,
     ) -> None:
         value: dict[str, typing.Any] = {"last_seen": (sql_now() - age).isoformat()}
+        if node_type is not None:
+            value["type"] = node_type
         if timezone_value is not None:
             value["timezone"] = timezone_value
         if db_offset is not None:
@@ -116,6 +120,15 @@ class ClusterChecksTest(UDSTransactionTestCase):
         self.assertIn("Europe/Madrid", result.message)
         self.assertIn("UTC", result.message)
         self.assertEqual(len(result.details), 2)
+
+    def test_only_brokers_are_compared(self) -> None:
+        self._create_node("node1", "10.0.0.1", timezone_value="Europe/Madrid")
+        self._create_node("tunnel1", "10.0.0.2", timezone_value="UTC", db_offset=3600.0, node_type="tunnel")
+
+        results = self._results()
+
+        self.assertTrue(results["cluster-nodes-timezones"].ok, results["cluster-nodes-timezones"].message)
+        self.assertTrue(results["cluster-node-clock-drift"].ok, results["cluster-node-clock-drift"].message)
 
     def test_timezones_ignores_stale_nodes(self) -> None:
         # A node down since before the upgrade (stale, legacy row without

@@ -74,6 +74,8 @@ PATCH_LEVEL_COMMAND: typing.Final[str] = "/usr/bin/get_patch_level"
 PATCH_LEVEL_COMMAND_MODE: typing.Final[int] = 0o755
 PATCH_LEVEL_TIMEOUT: typing.Final[int] = 10  # seconds
 PATCH_LEVEL_MAX_LENGTH: typing.Final[int] = 4096
+# Type of the cluster records stored by the brokers themselves; other servers store theirs too
+CLUSTER_BROKER_NODE_TYPE: typing.Final[str] = "broker"
 
 # UDS Action url scheme
 UDS_ACTION_SCHEME: typing.Final[str] = "udsa://"

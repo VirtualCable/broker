@@ -132,9 +132,41 @@ class ClusterInfoTest(UDSTransactionTestCase):
         as_dict: dict[str, typing.Any] = node.as_dict()
         self.assertEqual(
             set(as_dict.keys()),
-            {"hostname", "ip", "last_seen", "mac", "timezone", "db_offset", "patch_level"},
+            {"hostname", "ip", "last_seen", "mac", "timezone", "db_offset", "patch_level", "type"},
         )
         self.assertIsNone(as_dict["db_offset"])
+
+    def test_brokers_store_their_type(self) -> None:
+        self._store()
+
+        self.assertEqual(self._row("node1.example.com|10.0.0.1").value["type"], "broker")
+
+    def test_rows_without_a_type_are_brokers(self) -> None:
+        models.Properties.objects.create(
+            owner_id="cluster",
+            owner_type="cluster",
+            key="legacy.example.com|10.0.0.9",
+            value={"last_seen": "2026-01-01T00:00:00+00:00"},
+        )
+
+        self.assertEqual(cluster.enumerate_cluster_nodes()[0].node_type, "broker")
+
+    def test_other_servers_store_their_info_with_their_type(self) -> None:
+        cluster.store_node_info("tunnel1.example.com", "10.0.0.5", "tunnel", "level-3")
+        cluster.store_node_info("tunnel1.example.com", "10.0.0.5", "tunnel", "level-4")
+
+        nodes = cluster.enumerate_cluster_nodes()
+        self.assertEqual(
+            [(node.hostname, node.ip, node.node_type, node.patch_level) for node in nodes],
+            [("tunnel1.example.com", "10.0.0.5", "tunnel", "level-4")],
+        )
+
+    def test_reported_levels_are_truncated(self) -> None:
+        cluster.store_node_info("tunnel1.example.com", "10.0.0.5", "tunnel", "x" * 5000)
+
+        self.assertEqual(
+            len(cluster.enumerate_cluster_nodes()[0].patch_level), consts.system.PATCH_LEVEL_MAX_LENGTH
+        )
 
 
 class PatchLevelTest(UDSTransactionTestCase):

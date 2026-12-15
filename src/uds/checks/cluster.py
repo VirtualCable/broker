@@ -46,6 +46,7 @@ from django.utils import timezone as dj_timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
 
+from uds.core import consts
 from uds.core import types
 from uds.core.checks import AutomaticCheck, CheckOutcome
 from uds.core.util import cluster
@@ -61,9 +62,13 @@ _SPREAD_SAMPLES: typing.Final[int] = 6
 
 
 def _fresh_nodes() -> list[cluster.UDSClusterNode]:
-    """Returns the cluster nodes seen recently enough to be trusted."""
+    """Returns the brokers seen recently enough to be trusted."""
     limit = sql_now() - _NODE_STALE_AFTER
-    return [node for node in cluster.enumerate_cluster_nodes() if node.last_seen >= limit]
+    return [
+        node
+        for node in cluster.enumerate_cluster_nodes()
+        if node.node_type == consts.system.CLUSTER_BROKER_NODE_TYPE and node.last_seen >= limit
+    ]
 
 
 def _sample_db_clock(count: int) -> list[datetime.datetime]:

@@ -41,6 +41,8 @@ class UDSClusterNode(typing.NamedTuple):
     db_offset: float | None = None
     # Raw output of the optional patch level command, empty if the node has none
     patch_level: str = ""
+    # Rows stored before the type existed are always brokers
+    node_type: str = consts.system.CLUSTER_BROKER_NODE_TYPE
 
     def as_dict(self) -> dict[str, str | float | None]:
         """
@@ -54,6 +56,7 @@ class UDSClusterNode(typing.NamedTuple):
             "timezone": self.timezone,
             "db_offset": self.db_offset,
             "patch_level": self.patch_level,
+            "type": self.node_type,
         }
 
     def __str__(self) -> str:
@@ -70,34 +73,53 @@ def store_cluster_info() -> None:
     mac = iface.mac if iface else consts.NULL_MAC
     patch_level = read_patch_level()  # Outside the transaction: it may take seconds
 
+    date = sql_now()
+    _store_node(
+        socket.getfqdn() + "|" + ip,
+        {
+            "last_seen": date.isoformat(),
+            "mac": mac,
+            "timezone": settings.TIME_ZONE,
+            # Offset between this node local clock and the database clock,
+            # in seconds. Measured here, while storing, so consumers can
+            # detect nodes with unsynchronized clocks later.
+            "db_offset": round(time.time() - date.timestamp(), 3),
+            "patch_level": patch_level,
+            "type": consts.system.CLUSTER_BROKER_NODE_TYPE,
+        },
+    )
+
+
+def store_node_info(hostname: str, ip: str, node_type: str, patch_level: str) -> None:
+    """
+    Stores the info another server reports about itself next to the brokers' own, so its
+    patch level is checked as theirs.
+    """
+    _store_node(
+        hostname + "|" + ip,
+        {
+            "last_seen": sql_now().isoformat(),
+            "patch_level": patch_level[: consts.system.PATCH_LEVEL_MAX_LENGTH],
+            "type": node_type,
+        },
+    )
+
+
+def _store_node(key: str, value: dict[str, str | float]) -> None:
     try:
-        hostname = socket.getfqdn() + "|" + ip
-        date = sql_now()
         with transaction.atomic():
             current_host_property = (
                 models.Properties.objects.select_for_update()
-                .filter(owner_id="cluster", owner_type="cluster", key=hostname)
+                .filter(owner_id="cluster", owner_type="cluster", key=key)
                 .first()
             )
-            value: dict[str, str | float] = {
-                "last_seen": date.isoformat(),
-                "mac": mac,
-                "timezone": settings.TIME_ZONE,
-                # Offset between this node local clock and the database clock,
-                # in seconds. Measured here, while storing, so consumers can
-                # detect nodes with unsynchronized clocks later.
-                "db_offset": round(time.time() - date.timestamp(), 3),
-                "patch_level": patch_level,
-            }
             if current_host_property:
                 # Update existing property
                 current_host_property.value = value
                 current_host_property.save()
             else:
                 # Create new property
-                models.Properties.objects.create(
-                    owner_id="cluster", owner_type="cluster", key=hostname, value=value
-                )
+                models.Properties.objects.create(owner_id="cluster", owner_type="cluster", key=key, value=value)
 
     except OperationalError as e:
         # If we cannot connect to the database, we log the error
@@ -157,6 +179,7 @@ def enumerate_cluster_nodes() -> list[UDSClusterNode]:
                     timezone=prop.value.get("timezone", settings.TIME_ZONE),
                     db_offset=prop.value.get("db_offset"),
                     patch_level=prop.value.get("patch_level", ""),
+                    node_type=prop.value.get("type", consts.system.CLUSTER_BROKER_NODE_TYPE),
                 )
             )
         return nodes
