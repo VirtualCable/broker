@@ -119,6 +119,7 @@ class TestProxmoxFixedUserService(UDSTransactionTestCase):
         # A failed restore while returning the machine must park it, never release it
         with fixtures.patched_provider() as provider:
             service = fixtures.create_service_fixed(provider=provider)
+            self.enterContext(mock.patch.object(service, "do_log"))
             userservice = fixtures.create_userservice_fixed(service=service)
             userservice.db_obj = mock.MagicMock(return_value=mock.MagicMock())
             provider.api.get_current_vm_snapshot.return_value = mock.Mock()
