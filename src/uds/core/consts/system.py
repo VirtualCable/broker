@@ -69,6 +69,12 @@ DEFAULT_MAX_PREPARING_SERVICES: typing.Final[int] = 15
 # Default wait time for rechecks, etc...
 DEFAULT_WAIT_TIME: typing.Final[int] = 8  # seconds
 
+# Optional command whose output is stored as the patch level of each cluster node
+PATCH_LEVEL_COMMAND: typing.Final[str] = "/usr/bin/get_patch_level"
+PATCH_LEVEL_COMMAND_MODE: typing.Final[int] = 0o755
+PATCH_LEVEL_TIMEOUT: typing.Final[int] = 10  # seconds
+PATCH_LEVEL_MAX_LENGTH: typing.Final[int] = 4096
+
 # UDS Action url scheme
 UDS_ACTION_SCHEME: typing.Final[str] = "udsa://"
 UDS_CLIENT_SCHEME: typing.Final[str] = "udssv2://"
