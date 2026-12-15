@@ -1,4 +1,3 @@
-
 #
 # Copyright (c) 2024 Virtual Cable S.L.
 # All rights reserved.
@@ -28,12 +27,14 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 from unittest import mock
 
 from uds import models
 from uds.core import types
+from uds.core.services.generics.fixed import service as service_fixed
 from uds.services.Xen.xen import types as xen_types
 
 from ...utils.helpers import limited_iterator
@@ -113,3 +114,94 @@ class TestXenFixedUserService(UDSTransactionTestCase):
 
             # Should be finished now
             self.assertEqual(state, types.states.TaskState.FINISHED)
+
+    def test_restore_failure_parks_machine(self) -> None:
+        # A failed restore while returning the machine must park it, never release it
+        with fixtures.patched_provider() as provider:
+            service = fixtures.create_service_fixed(provider=provider)
+            userservice = fixtures.create_userservice_fixed(service=service)
+            userservice.db_obj = mock.MagicMock(return_value=mock.MagicMock())
+
+            state = userservice.deploy_for_user(models.User())
+            for _ in limited_iterator(lambda: state == types.states.TaskState.RUNNING, limit=128):
+                state = userservice.check_state()
+            self.assertEqual(state, types.states.TaskState.FINISHED)
+
+            vmid = userservice._vmid
+            provider.api.restore_snapshot.side_effect = Exception("API down while restoring")
+            state = userservice.destroy()
+            for _ in limited_iterator(lambda: state == types.states.TaskState.RUNNING, limit=128):
+                state = userservice.check_state()
+            self.assertEqual(state, types.states.TaskState.ERROR)
+            self.assertEqual(userservice._vmid, vmid)
+            with service._assigned_access() as assigned_machines:
+                self.assertIn(vmid, assigned_machines)
+            with service.storage.as_dict() as d:
+                self.assertIn(vmid, set(d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())))
+
+    def test_snapshot_recover_checker_waits_for_the_restore_task(self) -> None:
+        with fixtures.patched_provider() as provider:
+            service = fixtures.create_service_fixed(provider=provider)
+            userservice = fixtures.create_userservice_fixed(service=service)
+            userservice._vmid = service.machines.as_list()[0]
+            userservice._task = "task-ref"
+            provider.api.get_task_info.side_effect = lambda *args, **kwargs: mock.Mock(
+                is_failure=mock.Mock(return_value=False), is_success=mock.Mock(return_value=False)
+            )
+            self.assertEqual(userservice.op_snapshot_recover_checker(), types.states.TaskState.RUNNING)
+            provider.api.get_task_info.side_effect = lambda *args, **kwargs: mock.Mock(
+                is_failure=mock.Mock(return_value=False), is_success=mock.Mock(return_value=True)
+            )
+            self.assertEqual(userservice.op_snapshot_recover_checker(), types.states.TaskState.FINISHED)
+            self.assertEqual(provider.api.get_task_info.call_count, 2)
+            provider.api.get_task_info.assert_called_with("task-ref")
+
+    def test_snapshot_recover_checker_failed_task_parks_machine(self) -> None:
+        with fixtures.patched_provider() as provider:
+            service = fixtures.create_service_fixed(provider=provider)
+            userservice = fixtures.create_userservice_fixed(service=service)
+            userservice.db_obj = mock.MagicMock(return_value=mock.MagicMock())
+            vmid = service.machines.as_list()[0]
+            userservice._vmid = vmid
+            with service._assigned_access() as assigned_machines:
+                assigned_machines.add(vmid)  # assigned to the user service, as deploy does
+            userservice._task = "task-ref"
+            userservice._queue = [types.services.Operation.SNAPSHOT_RECOVER, types.services.Operation.DELETE]
+            provider.api.get_task_info.side_effect = lambda *args, **kwargs: mock.Mock(
+                is_failure=mock.Mock(return_value=True), failure_reason=mock.Mock(return_value="restore failed")
+            )
+            self.assertEqual(userservice.check_state(), types.states.TaskState.ERROR)
+            self.assertEqual(userservice.error_reason(), "restore failed")
+            self.assertEqual(userservice._vmid, vmid)
+            with service._assigned_access() as assigned_machines:
+                self.assertIn(vmid, assigned_machines)
+            with service.storage.as_dict() as d:
+                self.assertIn(vmid, set(d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())))
+
+    def test_destroy_releases_the_machine_only_after_the_restore_task_finishes(self) -> None:
+        with fixtures.patched_provider() as provider:
+            service = fixtures.create_service_fixed(provider=provider)
+            userservice = fixtures.create_userservice_fixed(service=service)
+            userservice.db_obj = mock.MagicMock(return_value=mock.MagicMock())
+            provider.api.restore_snapshot.return_value = "task-ref"
+            task = mock.Mock(is_failure=mock.Mock(return_value=False), is_success=mock.Mock(return_value=True))
+            provider.api.get_task_info.side_effect = lambda *args, **kwargs: task
+
+            state = userservice.deploy_for_user(models.User())
+            for _ in limited_iterator(lambda: state == types.states.TaskState.RUNNING, limit=128):
+                state = userservice.check_state()
+            self.assertEqual(state, types.states.TaskState.FINISHED)
+            vmid = userservice._vmid
+            task.is_success.return_value = False  # The restore task is still running
+            self.assertEqual(userservice.destroy(), types.states.TaskState.RUNNING)
+            self.assertEqual(userservice.check_state(), types.states.TaskState.RUNNING)
+            with service._assigned_access() as assigned_machines:
+                self.assertIn(vmid, assigned_machines)
+
+            task.is_success.return_value = True
+            state = types.states.TaskState.RUNNING
+            for _ in limited_iterator(lambda: state == types.states.TaskState.RUNNING, limit=128):
+                state = userservice.check_state()
+            self.assertEqual(state, types.states.TaskState.FINISHED)
+            with service._assigned_access() as assigned_machines:
+                self.assertNotIn(vmid, assigned_machines)

@@ -172,12 +172,17 @@ class FixedUserService(services.UserService, autoserializable.AutoSerializable, 
         self.do_log(types.log.LogLevel.ERROR, reason)
 
         if self._vmid:
-            recovered = True
-            try:
-                self.service().snapshot_recovery(userservice_instance=self)
-            except Exception:
-                logger.exception("Exception recovering machine snapshot")
-                recovered = False
+            # Services that park on failed recovery do not retry a restore that already failed in
+            # SNAPSHOT_RECOVER: async restores may still be running and report success.
+            in_recovery = self._current_op() == types.services.Operation.SNAPSHOT_RECOVER
+            recovered = False
+            if not in_recovery or not self.service().parks_machine_on_failed_recovery:
+                recovered = True
+                try:
+                    self.service().snapshot_recovery(userservice_instance=self)
+                except Exception:
+                    logger.exception("Exception recovering machine snapshot")
+                    recovered = False
             if recovered:
                 # Only return the machine to the pool once it is recovered. On failure,
                 # it stays out of the pool: an administrator must add it back manually.
@@ -186,7 +191,7 @@ class FixedUserService(services.UserService, autoserializable.AutoSerializable, 
                     self._vmid = ""
                 except Exception:
                     logger.exception("Exception removing machine")
-            elif self._current_op() == types.services.Operation.SNAPSHOT_RECOVER:
+            elif in_recovery or self.service().parks_machine_on_failed_recovery:
                 # Snapshot recovery failed while returning the machine to the pool:
                 # the machine is dirty/unusable. Park it (it stays referenced in the
                 # assigned set, so it is never re-assigned) and flag it as broken in

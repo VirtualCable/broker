@@ -27,6 +27,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import copy
@@ -124,7 +125,9 @@ class TestProxmoxFixedService(UDSTransactionTestCase):
             with mock.patch("uds.services.Proxmox.service_fixed.ProxmoxUserServiceFixed") as userservice:
                 userservice_instance = userservice.return_value
                 userservice_instance.assign.return_value = "OK"
-                self.assertEqual(service.assign_from_assignables(vmid, mock.MagicMock(), userservice_instance), "OK")
+                self.assertEqual(
+                    service.assign_from_assignables(vmid, mock.MagicMock(), userservice_instance), "OK"
+                )
                 userservice_instance.assign.assert_called_with(vmid)
 
                 # vmid should be already assigned, so it will return an error (call error of userservice_instance)
@@ -196,6 +199,7 @@ class TestProxmoxFixedService(UDSTransactionTestCase):
             service.snapshot_recovery(userservice_instance)
             api.get_current_vm_snapshot.assert_called_with(
                 int(vmid),
+                strict=True,
             )
             api.create_snapshot.assert_not_called()
 
@@ -211,9 +215,25 @@ class TestProxmoxFixedService(UDSTransactionTestCase):
             api.reset_mock()
             fixtures.SNAPSHOTS_INFO[:] = old_snapshots
             service.snapshot_recovery(userservice_instance)
-            api.get_current_vm_snapshot.assert_called_with(int(vmid))
+            api.get_current_vm_snapshot.assert_called_with(int(vmid), strict=True)
             # restore snapshot
             api.restore_snapshot.assert_called_with(int(vmid), name=fixtures.SNAPSHOTS_INFO[0].name)
+
+    def test_snapshot_recovery_failure_propagates(self) -> None:
+        # A failed restore must reach the caller, so that error() parks the machine
+        with fixtures.patched_provider() as provider:
+            api = typing.cast(mock.MagicMock, provider.api)
+            service = fixtures.create_service_fixed(provider=provider)
+
+            vmid = typing.cast(list[str], fixtures.SERVICE_FIXED_VALUES_DICT["machines"])[0]
+            userservice_instance = mock.MagicMock()
+            userservice_instance._vmid = vmid
+            userservice_instance._task = "node\tstale"
+
+            api.restore_snapshot.side_effect = Exception("API down while restoring")
+            with self.assertRaisesRegex(Exception, "API down while restoring"):
+                service.snapshot_recovery(userservice_instance)
+            self.assertEqual(userservice_instance._task, "")
 
     def test_remove_and_free(self) -> None:
         with fixtures.patched_provider() as provider:

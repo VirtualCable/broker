@@ -27,6 +27,7 @@
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
 Author: Janier Rodríguez, jrodriguez at virtualcable dot es
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import collections.abc
@@ -316,7 +317,9 @@ class ProxmoxClient:
         ]
 
     def node_has_vgpus_available(self, node: str, vgpu_type: str | None, **kwargs: typing.Any) -> bool:
-        return any(gpu.available and (vgpu_type is None or gpu.type == vgpu_type) for gpu in self.list_node_vgpus(node))
+        return any(
+            gpu.available and (vgpu_type is None or gpu.type == vgpu_type) for gpu in self.list_node_vgpus(node)
+        )
 
     def get_best_node_for_vm(
         self,
@@ -383,8 +386,12 @@ class ProxmoxClient:
         vminfo = self.get_vm_info(vmid)
 
         # Ensure exists target storage
-        if target_storage and not any(s.storage == target_storage for s in self.list_storages(node=target_node)):
-            raise exceptions.ProxmoxDoesNotExists(f'Storage "{target_storage}" does not exist on node "{target_node}"')
+        if target_storage and not any(
+            s.storage == target_storage for s in self.list_storages(node=target_node)
+        ):
+            raise exceptions.ProxmoxDoesNotExists(
+                f'Storage "{target_storage}" does not exist on node "{target_node}"'
+            )
 
         # Ensure exists target pool, (id is in fact the name of the pool)
         if target_pool and not any(p.id == target_pool for p in self.list_pools()):
@@ -434,7 +441,9 @@ class ProxmoxClient:
 
         # Check if mustHaveVGPUS is compatible with the node
         if must_have_vgpus is not None and must_have_vgpus != bool(self.list_node_gpu_devices(target_node)):
-            raise exceptions.ProxmoxNoGPUError(f'Node "{target_node}" does not have VGPUS and they are required')
+            raise exceptions.ProxmoxNoGPUError(
+                f'Node "{target_node}" does not have VGPUS and they are required'
+            )
 
         if vminfo.vgpu_type is not None and not self.node_has_vgpus_available(target_node, vminfo.vgpu_type):
             raise exceptions.ProxmoxNoGPUError(
@@ -568,9 +577,9 @@ class ProxmoxClient:
     def list_storage_volumes(self, node: str, storage: str, **kwargs: typing.Any) -> list[str]:
         return [
             volume["volid"]
-            for volume in self.do_get(
-                f"nodes/{node}/storage/{urllib.parse.quote(storage)}/content", node=node
-            )["data"]
+            for volume in self.do_get(f"nodes/{node}/storage/{urllib.parse.quote(storage)}/content", node=node)[
+                "data"
+            ]
         ]
 
     def get_existing_disks(self, disks: collections.abc.Iterable[str], node: str) -> list[str]:
@@ -594,7 +603,9 @@ class ProxmoxClient:
                 # The volume may be gone since it was listed; the next check will retry if it is not
                 logger.debug("Could not delete disk %s on node %s", disk, node)
 
-    def list_snapshots(self, vmid: int, node: str | None = None) -> list[types.SnapshotInfo]:
+    def list_snapshots(
+        self, vmid: int, node: str | None = None, *, strict: bool = False
+    ) -> list[types.SnapshotInfo]:
         node = node or self.get_vm_info(vmid).node
         try:
             return [
@@ -602,12 +613,16 @@ class ProxmoxClient:
                 for s in self.do_get(f"nodes/{node}/qemu/{vmid}/snapshot", node=node)["data"]
             ]
         except Exception:
+            if strict:
+                raise
             return []  # If we can't get snapshots, just return empty list
 
-    def get_current_vm_snapshot(self, vmid: int, node: str | None = None) -> types.SnapshotInfo | None:
+    def get_current_vm_snapshot(
+        self, vmid: int, node: str | None = None, *, strict: bool = False
+    ) -> types.SnapshotInfo | None:
         return (
             sorted(
-                filter(lambda x: x.snaptime, self.list_snapshots(vmid, node)),
+                filter(lambda x: x.snaptime, self.list_snapshots(vmid, node, strict=strict)),
                 key=lambda x: x.snaptime or 0,
                 reverse=True,
             )
@@ -637,7 +652,9 @@ class ProxmoxClient:
             ("snapname", name),
             ("description", description or f"UDS Snapshot created at {time.strftime('%c')}"),
         ]
-        return types.ExecResult.from_dict(self.do_post(f"nodes/{node}/qemu/{vmid}/snapshot", data=params, node=node))
+        return types.ExecResult.from_dict(
+            self.do_post(f"nodes/{node}/qemu/{vmid}/snapshot", data=params, node=node)
+        )
 
     def delete_snapshot(
         self,
@@ -649,7 +666,9 @@ class ProxmoxClient:
         node = node or self.get_vm_info(vmid).node
         if name is None:
             raise exceptions.ProxmoxError("Snapshot name is required")
-        return types.ExecResult.from_dict(self.do_delete(f"nodes/{node}/qemu/{vmid}/snapshot/{name}", node=node))
+        return types.ExecResult.from_dict(
+            self.do_delete(f"nodes/{node}/qemu/{vmid}/snapshot/{name}", node=node)
+        )
 
     def restore_snapshot(
         self,
@@ -661,9 +680,11 @@ class ProxmoxClient:
         node = node or self.get_vm_info(vmid).node
         if name is None:
             raise exceptions.ProxmoxError("Snapshot name is required")
-        return types.ExecResult.from_dict(self.do_post(f"nodes/{node}/qemu/{vmid}/snapshot/{name}/rollback", node=node))
+        return types.ExecResult.from_dict(
+            self.do_post(f"nodes/{node}/qemu/{vmid}/snapshot/{name}/rollback", node=node)
+        )
 
-    def get_task_info(self, node: str, upid: str) -> types.TaskStatus:
+    def get_task_info(self, node: str, upid: str, *, strict: bool = False) -> types.TaskStatus:
         # On older Versions, the result of some operations are simply missing
         # To avoid this, we will return a "done" task if upid is empty
         if upid == "":
@@ -673,6 +694,10 @@ class ProxmoxClient:
             return types.TaskStatus.from_dict(
                 self.do_get(f"nodes/{node}/tasks/{urllib.parse.quote(upid)}/status", node=node)
             )
+        except exceptions.ProxmoxConnectionError:
+            if strict:
+                raise  # Transient: the fixed checker polls again instead of taking the task as missing
+            raise exceptions.ProxmoxNotFound(f"Task {upid} not found")
         except Exception:
             raise exceptions.ProxmoxNotFound(f"Task {upid} not found")
 
@@ -749,7 +774,9 @@ class ProxmoxClient:
     @cached("vmc", consts.CACHE_VM_INFO_DURATION, key_helper=caching_key_helper)
     def get_vm_config(self, vmid: int, node: str | None = None, **kwargs: typing.Any) -> types.VMConfiguration:
         node = node or self.get_vm_info(vmid).node
-        return types.VMConfiguration.from_dict(self.do_get(f"nodes/{node}/qemu/{vmid}/config", node=node)["data"])
+        return types.VMConfiguration.from_dict(
+            self.do_get(f"nodes/{node}/qemu/{vmid}/config", node=node)["data"]
+        )
 
     def set_vm_net_mac(
         self,
@@ -886,7 +913,9 @@ class ProxmoxClient:
         return [types.PoolInfo.from_dict(pool_info) for pool_info in self.do_get("pools")["data"]]
 
     @cached("pool", consts.CACHE_DURATION, key_helper=caching_key_helper)
-    def get_pool_info(self, poolid: str, retrieve_vm_names: bool = False, **kwargs: typing.Any) -> types.PoolInfo:
+    def get_pool_info(
+        self, poolid: str, retrieve_vm_names: bool = False, **kwargs: typing.Any
+    ) -> types.PoolInfo:
         pool_info = types.PoolInfo.from_dict(self.do_get(f"pools/{poolid}")["data"], poolid=poolid)
         if retrieve_vm_names:
             for i in range(len(pool_info.members)):

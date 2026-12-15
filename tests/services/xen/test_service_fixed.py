@@ -27,6 +27,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import random
@@ -91,14 +92,19 @@ class TestXenFixedService(UDSTransactionTestCase):
 
             # Ensure machines are on same folder, so enumerate_assignables will return same machines
             # (it will filter by folder also...)
-            service.machines.value = [x.opaque_ref for x in fixtures.VMS_INFO if x.folder == service.folder.value]
+            service.machines.value = [
+                x.opaque_ref for x in fixtures.VMS_INFO if x.folder == service.folder.value
+            ]
 
             def locate_vm(vmid: str) -> typing.Any:
                 return next((x for x in fixtures.VMS_INFO if x.opaque_ref == vmid), fixtures.VMS_INFO[0])
 
             self.assertEqual(
                 list(service.enumerate_assignables()),
-                [ui.gui.choice_item(locate_vm(x).opaque_ref, locate_vm(x).name or "") for x in service.machines.value],
+                [
+                    ui.gui.choice_item(locate_vm(x).opaque_ref, locate_vm(x).name or "")
+                    for x in service.machines.value
+                ],
             )
 
     def test_assign_from_assignables(self) -> None:
@@ -110,7 +116,9 @@ class TestXenFixedService(UDSTransactionTestCase):
             with mock.patch("uds.services.Xen.deployment_fixed.XenFixedUserService") as userservice:
                 userservice_instance = userservice.return_value
                 userservice_instance.assign.return_value = "OK"
-                self.assertEqual(service.assign_from_assignables(vmid, mock.MagicMock(), userservice_instance), "OK")
+                self.assertEqual(
+                    service.assign_from_assignables(vmid, mock.MagicMock(), userservice_instance), "OK"
+                )
                 userservice_instance.assign.assert_called_with(vmid)
 
                 # vmid should be already assigned, so it will return an error (call error of userservice_instance)
@@ -136,6 +144,23 @@ class TestXenFixedService(UDSTransactionTestCase):
             with self.assertRaises(FatalError) as ctx:
                 service.get_and_assign()
             self.assertIn("already assigned", str(ctx.exception))
+
+    def test_snapshot_recovery_failure_propagates(self) -> None:
+        # A failed restore must reach the caller, so that error() parks the machine
+        with fixtures.patched_provider() as provider:
+            api = typing.cast(mock.MagicMock, provider.api)
+            service = fixtures.create_service_fixed(provider=provider)
+
+            vmid = typing.cast(list[str], fixtures.SERVICE_FIXED_VALUES_DICT["machines"])[0]
+            userservice_instance = mock.MagicMock()
+            userservice_instance._vmid = vmid
+            userservice_instance._task = "stale-task"
+
+            api.list_snapshots.return_value = fixtures.VMS_INFO
+            api.restore_snapshot.side_effect = Exception("API down while restoring")
+            with self.assertRaisesRegex(Exception, "API down while restoring"):
+                service.snapshot_recovery(userservice_instance)
+            self.assertEqual(userservice_instance._task, "")
 
     def test_remove_and_free(self) -> None:
         with fixtures.patched_provider() as provider:

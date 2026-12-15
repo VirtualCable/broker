@@ -68,6 +68,8 @@ class FixedService(services.Service, abc.ABC):  # pylint: disable=too-many-publi
     """
 
     is_base: typing.ClassVar[bool] = True  # This is a base service, not a final one
+    # Park, never release, a machine whose restore fails outside SNAPSHOT_RECOVER too (Proxmox and Xen).
+    parks_machine_on_failed_recovery: typing.ClassVar[bool] = False
 
     uses_cache = False  # Cache are running machine awaiting to be assigned
     uses_cache_l2 = False  # L2 Cache are running machines in suspended state

@@ -477,6 +477,44 @@ class FixedServiceTest(UDSTestCase):
             broken = d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())
         self.assertEqual(set(broken), set())
 
+    def test_error_during_snapshot_recover_does_not_retry_recovery(self) -> None:
+        # Services that park on failed recovery (Proxmox, Xen): a failed restore task reports through
+        # error() while the queue head is still SNAPSHOT_RECOVER. Park the machine, start no new restore.
+        _prov, service, userservice = self.create_elements()
+        service.parks_machine_on_failed_recovery = True
+        service.mock.reset_mock()
+        with mock.patch.object(service, "snapshot_recovery", side_effect=Exception("RecoverError")) as recovery:
+            userservice._queue = [types.services.Operation.SNAPSHOT_RECOVER, types.services.Operation.DELETE]
+            userservice._vmid = "vmid"
+            state = userservice.error("Restore task failed")
+        self.assertEqual(state, types.states.TaskState.ERROR)
+        recovery.assert_not_called()
+        with service.storage.as_dict() as d:
+            self.assertEqual(set(d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())), {"vmid"})
+        service.mock.remove_and_free_machine.assert_not_called()
+        self.assertEqual(userservice._vmid, "vmid")
+
+    def test_error_in_other_phases_with_failed_recovery_parks_when_flagged(self) -> None:
+        # Services that park on failed recovery (Proxmox, Xen): a failure in another phase whose
+        # snapshot recovery also fails leaves the machine assigned and flagged broken.
+        _prov, service, userservice = self.create_elements()
+        service.parks_machine_on_failed_recovery = True
+        service.mock.reset_mock()  # Class-level mock shared between tests
+
+        with (
+            mock.patch.object(userservice, "op_start_checker", side_effect=Exception("Error")),
+            mock.patch.object(service, "snapshot_recovery", side_effect=Exception("RecoverError")),
+        ):
+            userservice._queue = [types.services.Operation.START]
+            userservice._vmid = "vmid"
+            self.assertEqual(userservice.check_state(), types.states.TaskState.ERROR)
+
+        with service.storage.as_dict() as d:
+            broken = d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())
+        self.assertEqual(set(broken), {"vmid"})
+        service.mock.remove_and_free_machine.assert_not_called()
+        self.assertEqual(userservice._vmid, "vmid")
+
     def test_initialize_parking_rules(self) -> None:
         # Broken machines: keeping them in the list on the next admin edit is
         # the "bring it back" signal (cleared, assignable again); removing them

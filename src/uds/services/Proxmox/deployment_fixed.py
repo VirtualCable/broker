@@ -27,6 +27,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import logging
@@ -98,7 +99,7 @@ class ProxmoxUserServiceFixed(FixedUserService, autoserializable.AutoSerializabl
         node, upid = self._retrieve_task()
 
         try:
-            task = self.service().provider().api.get_task_info(node, upid)
+            task = self.service().provider().api.get_task_info(node, upid, strict=True)
         except prox_exceptions.ProxmoxConnectionError:
             return types.states.TaskState.RUNNING  # Try again later
 
@@ -116,6 +117,16 @@ class ProxmoxUserServiceFixed(FixedUserService, autoserializable.AutoSerializabl
         """
         Checks if machine has started
         """
+        return self._check_task_finished()
+
+    @typing.override
+    def op_snapshot_recover_checker(self) -> types.states.TaskState:
+        """
+        Checks if the snapshot recovery has finished: the machine is only returned to the pool after it
+        """
+        if not self._vmid:
+            # No machine left to wait for: it was already released
+            return types.states.TaskState.FINISHED
         return self._check_task_finished()
 
     @typing.override

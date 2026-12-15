@@ -27,6 +27,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import collections.abc
@@ -233,29 +234,33 @@ class TestProxmoxClient(UDSTransactionTestCase):
             pass  # Just test that it does not raise
 
     def test_clone_vm_fail_invalid_vmid(self) -> None:
-        with self.assertRaises(prox_exceptions.ProxmoxNotFound):
-            with self._create_test_vm(vmid=-1):
-                pass
+        with self.assertRaises(prox_exceptions.ProxmoxNotFound), self._create_test_vm(vmid=-1):
+            pass
 
     def test_clone_vm_fail_invalid_node(self) -> None:
-        with self.assertRaises(prox_exceptions.ProxmoxDoesNotExists):
-            with self._create_test_vm(target_node="invalid-node"):
-                pass
+        with (
+            self.assertRaises(prox_exceptions.ProxmoxDoesNotExists),
+            self._create_test_vm(target_node="invalid-node"),
+        ):
+            pass
 
     def test_clone_vm_fail_invalid_pool(self) -> None:
-        with self.assertRaises(prox_exceptions.ProxmoxDoesNotExists):
-            with self._create_test_vm(target_pool="invalid-pool"):
-                pass
+        with (
+            self.assertRaises(prox_exceptions.ProxmoxDoesNotExists),
+            self._create_test_vm(target_pool="invalid-pool"),
+        ):
+            pass
 
     def test_clone_vm_fail_invalid_storage(self) -> None:
-        with self.assertRaises(prox_exceptions.ProxmoxDoesNotExists):
-            with self._create_test_vm(target_storage="invalid-storage"):
-                pass
+        with (
+            self.assertRaises(prox_exceptions.ProxmoxDoesNotExists),
+            self._create_test_vm(target_storage="invalid-storage"),
+        ):
+            pass
 
     def test_clone_vm_fail_no_vgpus(self) -> None:
-        with self.assertRaises(prox_exceptions.ProxmoxError):
-            with self._create_test_vm(must_have_vgpus=True):
-                pass
+        with self.assertRaises(prox_exceptions.ProxmoxError), self._create_test_vm(must_have_vgpus=True):
+            pass
 
     def test_list_ha_groups(self) -> None:
         if self.hagroup == "":
@@ -483,11 +488,36 @@ class TestProxmoxClientRequestErrors(UDSTestCase):
         pclient = prox_client.ProxmoxClient("host", 8006, "user", "password")
         session = mock.MagicMock()
         session.get.side_effect = requests.ReadTimeout("read timeout=8")
+        with (
+            mock.patch.object(
+                prox_client.ProxmoxClient, "session", new_callable=mock.PropertyMock, return_value=session
+            ),
+            self.assertRaises(prox_exceptions.ProxmoxConnectionError),
+        ):
+            pclient.do_get("version")
+
+    def test_snapshot_query_failure_is_hidden_unless_strict(self) -> None:
+        pclient = prox_client.ProxmoxClient("host", 8006, "user", "password")
+        session = mock.MagicMock()
+        session.get.side_effect = requests.ReadTimeout("read timeout=8")
         with mock.patch.object(
             prox_client.ProxmoxClient, "session", new_callable=mock.PropertyMock, return_value=session
         ):
+            self.assertIsNone(pclient.get_current_vm_snapshot(100, node="node1"))
             with self.assertRaises(prox_exceptions.ProxmoxConnectionError):
-                pclient.do_get("version")
+                pclient.get_current_vm_snapshot(100, node="node1", strict=True)
+
+    def test_task_status_timeout_is_strict_only_for_callers_that_ask(self) -> None:
+        pclient = prox_client.ProxmoxClient("host", 8006, "user", "password")
+        session = mock.MagicMock()
+        session.get.side_effect = requests.ReadTimeout("read timeout=8")
+        with mock.patch.object(
+            prox_client.ProxmoxClient, "session", new_callable=mock.PropertyMock, return_value=session
+        ):
+            with self.assertRaises(prox_exceptions.ProxmoxNotFound):
+                pclient.get_task_info("node1", "UPID:node1:0001")
+            with self.assertRaises(prox_exceptions.ProxmoxConnectionError):
+                pclient.get_task_info("node1", "UPID:node1:0001", strict=True)
 
 
 class TestProxmoxClientDisks(UDSTestCase):

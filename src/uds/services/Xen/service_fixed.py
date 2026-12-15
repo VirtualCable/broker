@@ -27,6 +27,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import collections.abc
@@ -57,6 +58,7 @@ class XenFixedService(FixedService):  # pylint: disable=too-many-public-methods
     This service requires the qemu agent to be installed on the machines.
     """
 
+    parks_machine_on_failed_recovery = True
     type_name = _("Xen Fixed Machines")
     type_type = "XenFixedService"
     type_description = _("Xen Services based on fixed machines. Needs xen agent installed on machines.")
@@ -216,6 +218,8 @@ class XenFixedService(FixedService):  # pylint: disable=too-many-public-methods
     @typing.override
     def snapshot_recovery(self, userservice_instance: FixedUserService) -> None:
         userservice_instance = typing.cast(XenFixedUserService, userservice_instance)
+        # The checker only waits for the task of this recovery
+        userservice_instance._task = ""
         with self.provider().get_connection() as api:
             if self.use_snapshots.as_bool():
                 vmid = userservice_instance._vmid
@@ -223,13 +227,8 @@ class XenFixedService(FixedService):  # pylint: disable=too-many-public-methods
                 snapshots = api.list_snapshots(vmid, full_info=True)  # We need full info to restore it
 
                 if snapshots:
-                    try:
-                        # 0 is most recent snapshot
-                        userservice_instance._task = api.restore_snapshot(snapshots[0].opaque_ref)
-                    except Exception as e:
-                        self.do_log(
-                            types.log.LogLevel.WARNING, f"Could not restore SNAPSHOT for this VM. ({e})"
-                        )
+                    # 0 is most recent snapshot. Failures are not caught here: they must reach error()
+                    userservice_instance._task = api.restore_snapshot(snapshots[0].opaque_ref)
 
     @typing.override
     def get_and_assign(self) -> str:

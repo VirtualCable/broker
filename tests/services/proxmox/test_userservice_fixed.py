@@ -1,4 +1,3 @@
-
 #
 # Copyright (c) 2024 Virtual Cable S.L.
 # All rights reserved.
@@ -28,12 +27,15 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 from unittest import mock
 
 from uds import models
 from uds.core import types
+from uds.core.services.generics.fixed import service as service_fixed
+from uds.services.Proxmox.proxmox import exceptions as prox_exceptions
 from uds.services.Proxmox.proxmox import types as prox_types
 
 from ...utils.helpers import limited_iterator
@@ -112,3 +114,112 @@ class TestProxmoxFixedUserService(UDSTransactionTestCase):
 
             # Should be finished now
             self.assertEqual(state, types.states.TaskState.FINISHED)
+
+    def test_restore_failure_parks_machine(self) -> None:
+        # A failed restore while returning the machine must park it, never release it
+        with fixtures.patched_provider() as provider:
+            service = fixtures.create_service_fixed(provider=provider)
+            userservice = fixtures.create_userservice_fixed(service=service)
+            userservice.db_obj = mock.MagicMock(return_value=mock.MagicMock())
+            provider.api.get_current_vm_snapshot.return_value = mock.Mock()
+
+            state = userservice.deploy_for_user(models.User())
+            for _ in limited_iterator(lambda: state == types.states.TaskState.RUNNING, limit=128):
+                state = userservice.check_state()
+            self.assertEqual(state, types.states.TaskState.FINISHED)
+
+            vmid = userservice._vmid
+            provider.api.restore_snapshot.side_effect = Exception("API down while restoring")
+            state = userservice.destroy()
+            for _ in limited_iterator(lambda: state == types.states.TaskState.RUNNING, limit=128):
+                state = userservice.check_state()
+            self.assertEqual(state, types.states.TaskState.ERROR)
+            self.assertEqual(userservice._vmid, vmid)
+            with service._assigned_access() as assigned_machines:
+                self.assertIn(vmid, assigned_machines)
+            with service.storage.as_dict() as d:
+                self.assertIn(vmid, set(d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())))
+
+    def test_snapshot_recover_checker_waits_for_the_restore_task(self) -> None:
+        with fixtures.patched_provider() as provider:
+            service = fixtures.create_service_fixed(provider=provider)
+            userservice = fixtures.create_userservice_fixed(service=service)
+            userservice._vmid = service.machines.as_list()[0]
+            userservice._task = "node\tupid"
+            provider.api.get_task_info.side_effect = lambda *args, **kwargs: mock.Mock(
+                is_errored=mock.Mock(return_value=False), is_completed=mock.Mock(return_value=False)
+            )
+            self.assertEqual(userservice.op_snapshot_recover_checker(), types.states.TaskState.RUNNING)
+            provider.api.get_task_info.side_effect = lambda *args, **kwargs: mock.Mock(
+                is_errored=mock.Mock(return_value=False), is_completed=mock.Mock(return_value=True)
+            )
+            self.assertEqual(userservice.op_snapshot_recover_checker(), types.states.TaskState.FINISHED)
+            self.assertEqual(provider.api.get_task_info.call_count, 2)
+            provider.api.get_task_info.assert_called_with("node", "upid", strict=True)
+
+    def test_snapshot_recover_checker_failed_task_parks_machine(self) -> None:
+        with fixtures.patched_provider() as provider:
+            service = fixtures.create_service_fixed(provider=provider)
+            userservice = fixtures.create_userservice_fixed(service=service)
+            userservice.db_obj = mock.MagicMock(return_value=mock.MagicMock())
+            vmid = service.machines.as_list()[0]
+            userservice._vmid = vmid
+            with service._assigned_access() as assigned_machines:
+                assigned_machines.add(vmid)  # assigned to the user service, as deploy does
+            userservice._task = "node\tupid"
+            userservice._queue = [types.services.Operation.SNAPSHOT_RECOVER, types.services.Operation.DELETE]
+            provider.api.get_task_info.side_effect = lambda *args, **kwargs: mock.Mock(
+                is_errored=mock.Mock(return_value=True), exitstatus="restore failed"
+            )
+            self.assertEqual(userservice.check_state(), types.states.TaskState.ERROR)
+            self.assertEqual(userservice.error_reason(), "restore failed")
+            self.assertEqual(userservice._vmid, vmid)
+            with service._assigned_access() as assigned_machines:
+                self.assertIn(vmid, assigned_machines)
+            with service.storage.as_dict() as d:
+                self.assertIn(vmid, set(d.get(service_fixed.BROKEN_VMS_STORAGE_KEY, set())))
+
+    def test_destroy_releases_the_machine_only_after_the_restore_task_finishes(self) -> None:
+        with fixtures.patched_provider() as provider:
+            service = fixtures.create_service_fixed(provider=provider)
+            userservice = fixtures.create_userservice_fixed(service=service)
+            userservice.db_obj = mock.MagicMock(return_value=mock.MagicMock())
+            provider.api.get_current_vm_snapshot.return_value = mock.Mock()
+            provider.api.restore_snapshot.return_value = mock.Mock(node="node", upid="upid")
+            task = mock.Mock(
+                is_errored=mock.Mock(return_value=False), is_completed=mock.Mock(return_value=True)
+            )
+            provider.api.get_task_info.side_effect = lambda *args, **kwargs: task
+
+            state = userservice.deploy_for_user(models.User())
+            for _ in limited_iterator(lambda: state == types.states.TaskState.RUNNING, limit=128):
+                state = userservice.check_state()
+            self.assertEqual(state, types.states.TaskState.FINISHED)
+            vmid = userservice._vmid
+            task.is_completed.return_value = False  # The restore task is still running
+            self.assertEqual(userservice.destroy(), types.states.TaskState.RUNNING)
+            self.assertEqual(userservice.check_state(), types.states.TaskState.RUNNING)
+            with service._assigned_access() as assigned_machines:
+                self.assertIn(vmid, assigned_machines)
+
+            task.is_completed.return_value = True
+            state = types.states.TaskState.RUNNING
+            for _ in limited_iterator(lambda: state == types.states.TaskState.RUNNING, limit=128):
+                state = userservice.check_state()
+            self.assertEqual(state, types.states.TaskState.FINISHED)
+            with service._assigned_access() as assigned_machines:
+                self.assertNotIn(vmid, assigned_machines)
+
+    def test_snapshot_recover_checker_keeps_running_on_a_transient_poll_error(self) -> None:
+        with fixtures.patched_provider() as provider:
+            service = fixtures.create_service_fixed(provider=provider)
+            userservice = fixtures.create_userservice_fixed(service=service)
+            vmid = service.machines.as_list()[0]
+            userservice._vmid = vmid
+            userservice._task = "node\tupid"
+            userservice._queue = [types.services.Operation.SNAPSHOT_RECOVER, types.services.Operation.DELETE]
+            provider.api.get_task_info.side_effect = prox_exceptions.ProxmoxConnectionError("read timeout")
+
+            self.assertEqual(userservice.check_state(), types.states.TaskState.RUNNING)
+            provider.api.get_task_info.assert_called_once_with("node", "upid", strict=True)
+            self.assertEqual(userservice._vmid, vmid)

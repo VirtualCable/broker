@@ -27,6 +27,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import logging
@@ -120,4 +121,14 @@ class XenFixedUserService(FixedUserService, autoserializable.AutoSerializable):
         """
         Checks if a machine has been removed
         """
+        return self._check_task_finished()
+
+    @typing.override
+    def op_snapshot_recover_checker(self) -> types.states.TaskState:
+        """
+        Checks if the snapshot recovery has finished: the machine is only returned to the pool after it
+        """
+        if not self._vmid:
+            # No machine left to wait for: it was already released
+            return types.states.TaskState.FINISHED
         return self._check_task_finished()

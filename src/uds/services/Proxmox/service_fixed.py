@@ -27,6 +27,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import collections.abc
@@ -57,6 +58,7 @@ class ProxmoxServiceFixed(FixedService):  # pylint: disable=too-many-public-meth
     Proxmox fixed machines service.
     """
 
+    parks_machine_on_failed_recovery = True
     type_name = _("Proxmox Fixed Machines")
     type_type = "ProxmoxFixedService"
     type_description = _("Proxmox Services based on fixed machines. Needs qemu agent installed on machines.")
@@ -171,17 +173,15 @@ class ProxmoxServiceFixed(FixedService):  # pylint: disable=too-many-public-meth
     @typing.override
     def snapshot_recovery(self, userservice_instance: FixedUserService) -> None:
         userservice_instance = typing.cast(ProxmoxUserServiceFixed, userservice_instance)
+        # The checker only waits for the task of this recovery
+        userservice_instance._task = ""
         if self.use_snapshots.as_bool():
             vmid = int(userservice_instance._vmid)
-            try:
-                # try to revert to snapshot
-                snapshot = self.provider().api.get_current_vm_snapshot(vmid)
-                if snapshot:
-                    userservice_instance._store_task(
-                        self.provider().api.restore_snapshot(vmid, name=snapshot.name)
-                    )
-            except Exception as e:
-                self.do_log(types.log.LogLevel.WARNING, f"Could not restore SNAPSHOT for this VM. ({e})")
+            # Failures are not caught here: they must reach error(), which parks the machine.
+            # A failed query must not look like "no snapshot", or the machine would be released dirty
+            snapshot = self.provider().api.get_current_vm_snapshot(vmid, strict=True)
+            if snapshot:
+                userservice_instance._store_task(self.provider().api.restore_snapshot(vmid, name=snapshot.name))
 
     @typing.override
     def get_and_assign(self) -> str:
