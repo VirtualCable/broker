@@ -112,6 +112,11 @@ class UdsRPTransportTest(UDSTestCase):
         self.assertTrue(create_for_tunnel.call_args.kwargs["extra"]["ticket_auth"])
         self.assertNotIn("token", params)
 
+    def test_direct_ticket_does_not_ask_for_the_udp_leg(self) -> None:
+        _params, create_for_tunnel = self._script_params(self._transport())
+
+        self.assertNotIn("enable_udp", create_for_tunnel.call_args.kwargs["extra"])
+
     def test_default_params_shape(self) -> None:
         data = self._params(self._transport())
 
@@ -469,7 +474,14 @@ class TUdsRPTransportTest(UDSTestCase):
         _params, create_for_tunnel = self._script_params(transport)
 
         expected = transport.build_ticket_payload(_connection_data("testuser", "testpassword", "")).as_dict()
-        self.assertEqual(create_for_tunnel.call_args.kwargs["extra"], expected)
+        extra = dict(create_for_tunnel.call_args.kwargs["extra"])
+        self.assertIs(extra.pop("enable_udp"), True)
+        self.assertEqual(extra, expected)
+
+    def test_tunnel_ticket_asks_for_the_udp_leg(self) -> None:
+        _params, create_for_tunnel = self._script_params(self._transport())
+
+        self.assertIs(create_for_tunnel.call_args.kwargs["extra"]["enable_udp"], True)
 
     def test_tunnel_ticket_validity_covers_startup_wait(self) -> None:
         transport = self._transport()

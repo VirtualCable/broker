@@ -122,10 +122,14 @@ class TUdsRPTransport(BaseUdsRPTransport):
 
         ci = self.get_connection_info(userservice, user, password)
 
+        extra = self.build_ticket_payload(ci).as_dict()
+        # The tunnel server only opens its UDP leg when the ticket asks for it.
+        # The launcher's loopback UDP relay answers on the agent's port (tunnel.js).
+        extra["enable_udp"] = True
         ticket = models.TicketStore.create_for_tunnel(
             userservice=userservice,
             port=self.server_port.as_int(),
-            extra=self.build_ticket_payload(ci).as_dict(),
+            extra=extra,
             validity=max(self.ticket_validity.as_int(), self.startup_time.as_int() + 60),
         )
 
