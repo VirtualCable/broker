@@ -67,7 +67,7 @@ class TunnelTicket(Handler):
     """
 
     ROLE = consts.Role.ANONYMOUS
-    SK_TYPE = types.servers.ServerType.TUNNEL
+    SK_TYPE = frozenset({types.servers.ServerType.TUNNEL})
     PATH = "tunnel"
     NAME = "ticket"
 

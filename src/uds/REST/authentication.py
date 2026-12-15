@@ -39,9 +39,13 @@ class AuthenticationResolver:
     def resolve(
         request: "ExtendedHttpRequest",
         role: consts.Role,
-        server_type: types.servers.ServerType | None,
+        server_type: collections.abc.Set[types.servers.ServerType],
     ) -> AuthenticationResult:
-        """Resolve request credentials for a handler's current requirements."""
+        """Resolve request credentials for a handler's current requirements.
+
+        ``server_type`` is the set of server kinds whose sk- token is accepted
+        by the handler (empty = no secret-key authentication).
+        """
         auth_token, secret_token, user_api_token = AuthenticationResolver._extract_bearer(request)
         headers = typing.cast(collections.abc.Mapping[str, str], request.headers)
         legacy_token = headers.get(consts.auth.AUTH_TOKEN_HEADER, "")
@@ -57,8 +61,11 @@ class AuthenticationResolver:
             )
 
         principal = types.auth.AuthenticatedPrincipal.anonymous()
-        if server_type and secret_token:
-            if not Server.validate_token(secret_token, server_type=server_type):
+        if server_type:
+            # Handlers declaring accepted server kinds are server-only: a
+            # valid sk- token of one of those kinds is REQUIRED (an absent or
+            # foreign credential never falls through to anonymous access).
+            if not secret_token or not Server.validate_token(secret_token, server_type=server_type):
                 raise AccessDenied()
             server = AuthenticationResolver._get_server(secret_token, server_type)
             if server is not None:
@@ -213,11 +220,11 @@ class AuthenticationResolver:
         return typing.cast(User, authenticator.users.get(name=username))
 
     @staticmethod
-    def _get_server(token: str, server_type: types.servers.ServerType) -> Server | None:
+    def _get_server(token: str, server_type: collections.abc.Set[types.servers.ServerType]) -> Server | None:
         """Load the validated server for principal metadata."""
         try:
             return typing.cast(typing.Any, Server).objects.get(
-                token_hash=Server.hash_token(token), type=server_type.value
+                token_hash=Server.hash_token(token), type__in=[st.value for st in server_type]
             )
         except typing.cast(typing.Any, Server).DoesNotExist:
             return None

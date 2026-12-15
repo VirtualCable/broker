@@ -53,6 +53,14 @@ class ServerType(enum.IntEnum):
 
     UNMANAGED = 100
 
+    # Infrastructure "utility" servers (no subtype): register via servers/register
+    # and get an sk- token to talk to the broker (e.g. report their patch level).
+    # Room between 100 and 9999 is left for future concrete definitions.
+    UTILITY = 200
+
+    # Generic fallback for server kinds not (yet) defined above
+    OTHER = 9999
+
     def as_str(self) -> str:
         return self.name.lower()
 
@@ -62,6 +70,8 @@ class ServerType(enum.IntEnum):
             ServerType.ACTOR: "actor",
             ServerType.SERVER: "server",
             ServerType.UNMANAGED: "",  # Unmanaged has no path, does not listen to anything
+            ServerType.UTILITY: "",  # Utility servers do not expose a listening URL
+            ServerType.OTHER: "",  # Generic servers do not expose a listening URL
         }[self]
 
     @staticmethod
@@ -71,6 +81,8 @@ class ServerType(enum.IntEnum):
             (ServerType.ACTOR, _("Actor")),
             (ServerType.SERVER, _("Server")),
             (ServerType.UNMANAGED, _("Unmanaged")),
+            (ServerType.UTILITY, _("Utility")),
+            (ServerType.OTHER, _("Other")),
         ]
 
 
