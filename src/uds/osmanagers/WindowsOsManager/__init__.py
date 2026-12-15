@@ -29,8 +29,11 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
+import collections.abc
+import glob
 import os.path
 import typing
 
@@ -62,3 +65,30 @@ managers.downloads_manager().register(
     _mypath + f"/files/UDSActorUnmanagedSetup-{VERSION}.exe",
     mimetype="application/vnd.microsoft.portable-executable",
 )
+
+REMOTE_PROTOCOL_WINDOWS_INSTALLER: typing.Final[str] = f"UDSRemoteProtocolSetup-{VERSION}.exe"
+REMOTE_PROTOCOL_LINUX_PACKAGES: typing.Final[str] = "udsremote-server*.deb"
+
+
+def register_remote_protocol_installers(folder: str, register: collections.abc.Callable[..., None]) -> None:
+    # Some builds ship neither installer, so only the files that are present are listed.
+    windows_path = os.path.join(folder, REMOTE_PROTOCOL_WINDOWS_INSTALLER)
+    if os.path.isfile(windows_path):
+        register(
+            REMOTE_PROTOCOL_WINDOWS_INSTALLER,
+            _(
+                "UDS Remote Protocol Server for windows machines. Required by the UDS Remote Protocol transport."
+            ),
+            windows_path,
+            mimetype="application/vnd.microsoft.portable-executable",
+        )
+    for package_path in sorted(glob.glob(os.path.join(glob.escape(folder), REMOTE_PROTOCOL_LINUX_PACKAGES))):
+        register(
+            os.path.basename(package_path),
+            _("UDS Remote Protocol Server for Linux machines. Required by the UDS Remote Protocol transport."),
+            package_path,
+            mimetype="application/vnd.debian.binary-package",
+        )
+
+
+register_remote_protocol_installers(_mypath + "/files", managers.downloads_manager().register)
