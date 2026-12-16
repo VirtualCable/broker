@@ -29,11 +29,19 @@ Author: Janier Rodríguez, jrodriguez at virtualcable dot es
 """
 
 import typing
+import unittest
 
 from tests.utils import rest
 
 
+@unittest.skip(
+    "The legacy Connection REST handler is disabled (in standby): "
+    "src/uds/REST/methods/connection.py is fully commented out, so /rest/connection is not "
+    "registered and the dispatcher answers 404 'Service not found'. Re-enable the handler and "
+    "remove this skip to restore the coverage of the service list payload and its odata filtering."
+)
 class ConnectionServiceListTest(rest.test.RESTTestCase):
+    @typing.override
     def setUp(self) -> None:
         super().setUp()
         self.login()

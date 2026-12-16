@@ -11,6 +11,7 @@ from uds import models
 from uds.REST.authentication import AuthenticationResolver
 from uds.REST.methods.servers import ServerTest
 from uds.core import consts, types
+from uds.core.exceptions.rest import AccessDenied
 from uds.core.util.model import sql_now
 
 
@@ -26,7 +27,7 @@ class AuthenticationResolverTest(rest.test.RESTTestCase):
         result = AuthenticationResolver.resolve(
             self._request({consts.auth.AUTH_TOKEN_HEADER: self.auth_token}),
             consts.Role.USER,
-            None,
+            frozenset(),
         )
 
         self.assertEqual(result.principal.principal_kind, types.auth.PrincipalKind.USER)
@@ -40,7 +41,7 @@ class AuthenticationResolverTest(rest.test.RESTTestCase):
         result = AuthenticationResolver.resolve(
             self._request({consts.auth.AUTHORIZATION_HEADER: f"Bearer {self.auth_token}"}),
             consts.Role.USER,
-            None,
+            frozenset(),
         )
 
         self.assertEqual(result.principal.principal_kind, types.auth.PrincipalKind.USER)
@@ -62,7 +63,7 @@ class AuthenticationResolverTest(rest.test.RESTTestCase):
         result = AuthenticationResolver.resolve(
             self._request({consts.auth.AUTHORIZATION_HEADER: f"Bearer sk-{raw_token}"}),
             consts.Role.ANONYMOUS,
-            types.servers.ServerType.TUNNEL,
+            frozenset({types.servers.ServerType.TUNNEL}),
         )
 
         self.assertEqual(result.principal.principal_kind, types.auth.PrincipalKind.REGISTERED_SERVER)
@@ -74,13 +75,56 @@ class AuthenticationResolverTest(rest.test.RESTTestCase):
         result = AuthenticationResolver.resolve(
             self._request({}),
             consts.Role.ANONYMOUS,
-            None,
+            frozenset(),
         )
 
         self.assertEqual(result.principal.principal_kind, types.auth.PrincipalKind.ANONYMOUS)
         self.assertEqual(result.principal.credential_kind, types.auth.CredentialKind.ANONYMOUS)
         self.assertIsNone(result.principal.user)
         self.assertIsNone(result.principal.server)
+
+    def test_registered_server_accepts_any_type_in_the_set(self) -> None:
+        # A handler declaring several server kinds accepts the sk- token of
+        # any of them
+        for server_type in (types.servers.ServerType.UTILITY, types.servers.ServerType.TUNNEL):
+            raw_token = f"multi-type-token-{server_type.name}"
+            server = models.Server.objects.create(  # pyrefly: ignore[missing-attribute]
+                register_username="tester",
+                register_ip="127.0.0.1",
+                ip="127.0.0.1",
+                hostname=f"{server_type.as_str()}.example.test",
+                type=server_type.value,
+                stamp=sql_now(),
+                token_hash=models.Server.hash_token(raw_token),
+            )
+
+            result = AuthenticationResolver.resolve(
+                self._request({consts.auth.AUTHORIZATION_HEADER: f"Bearer sk-{raw_token}"}),
+                consts.Role.ANONYMOUS,
+                frozenset({types.servers.ServerType.UTILITY, types.servers.ServerType.TUNNEL}),
+            )
+
+            self.assertEqual(result.principal.principal_kind, types.auth.PrincipalKind.REGISTERED_SERVER)
+            self.assertEqual(result.principal.server, server)
+
+    def test_registered_server_rejects_type_outside_the_set(self) -> None:
+        raw_token = "actor-token-outside-set"
+        models.Server.objects.create(  # pyrefly: ignore[missing-attribute]
+            register_username="tester",
+            register_ip="127.0.0.1",
+            ip="127.0.0.1",
+            hostname="actor.example.test",
+            type=types.servers.ServerType.ACTOR.value,
+            stamp=sql_now(),
+            token_hash=models.Server.hash_token(raw_token),
+        )
+
+        with self.assertRaises(AccessDenied):
+            AuthenticationResolver.resolve(
+                self._request({consts.auth.AUTHORIZATION_HEADER: f"Bearer sk-{raw_token}"}),
+                consts.Role.ANONYMOUS,
+                frozenset({types.servers.ServerType.UTILITY, types.servers.ServerType.TUNNEL}),
+            )
 
     def test_handler_attaches_principal_to_request(self) -> None:
         request = typing.cast(typing.Any, RequestFactory().post("/uds/rest/servers/test", data={}))

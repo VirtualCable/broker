@@ -178,69 +178,21 @@ class AssignedUserService(DetailHandler[UserServiceItem]):
 
         return super().apply_sort(qs)
 
-    def get_qs(self, for_cached: bool, parent: "models.ServicePool") -> QuerySet[models.UserService]:
-        if for_cached:
+    def get_qs(self, parent: "models.ServicePool") -> QuerySet[models.UserService]:
+        if parent.state == State.LOCKED:
+            return parent.all_user_services()
+
+        if self.FOR_CACHED:
             return parent.cached_users_services()
         return parent.assigned_user_services()
 
-    def do_get_item_position(self, for_cached: bool, parent: "Model", item_uuid: str) -> int:
+    def do_get_item_position(self, parent: "Model", item_uuid: str) -> int:
         parent = ensure.is_instance(parent, models.ServicePool)
-        return self.calc_item_position(item_uuid, self.get_qs(for_cached, parent).all())
+        return self.calc_item_position(item_uuid, self.get_qs(parent).all())
 
     @typing.override
-    def get_item_position(self, parent: Model, item_uuid: str) -> int:
-        return self.do_get_item_position(for_cached=False, parent=parent, item_uuid=item_uuid)
-
-    def do_get_item(
-        self,
-        parent: "Model",
-        item: str,
-        for_cached: bool,
-    ) -> "UserServiceItem":
-        parent = ensure.is_instance(parent, models.ServicePool)
-
-        return AssignedUserService.userservice_item(
-            self.get_qs(for_cached, parent).get(uuid=process_uuid(item)),
-            props={
-                k: v
-                for k, v in models.Properties.objects.filter(
-                    owner_type="userservice", owner_id=process_uuid(item)
-                ).values_list("key", "value")
-            },
-            is_cache=for_cached,
-        )
-
-    def do_get_items(
-        self,
-        parent: "Model",
-        for_cached: bool,
-    ) -> types.rest.ItemsResult["UserServiceItem"]:
-        parent = ensure.is_instance(parent, models.ServicePool)
-
-        def get_qs() -> QuerySet[models.UserService]:
-            if for_cached:
-                return parent.cached_users_services()
-            return parent.assigned_user_services()
-
-        # First, fetch all properties for all assigned services on this pool
-        # We can cache them, because they are going to be readed anyway...
-        properties: dict[str, typing.Any] = collections.defaultdict(dict)
-        for id, key, value in models.Properties.objects.filter(
-            owner_type="userservice",
-            owner_id__in=get_qs().values_list("uuid", flat=True),
-        ).values_list("owner_id", "key", "value"):
-            properties[id][key] = value
-
-        return [
-            AssignedUserService.userservice_item(k, properties.get(k.uuid, {}), is_cache=for_cached)
-            for k in self.odata_filter(
-                get_qs().all().prefetch_related("deployed_service", "publication", "user")
-            )
-        ]
-
-    @typing.override
-    def get_items(self, parent: "Model") -> types.rest.ItemsResult["UserServiceItem"]:
-        return self.do_get_items(parent, for_cached=False)
+    def get_item_position(self, parent: "Model", item_uuid: str) -> int:
+        return self.do_get_item_position(parent=parent, item_uuid=item_uuid)
 
     @typing.override
     def get_item(
@@ -248,7 +200,41 @@ class AssignedUserService(DetailHandler[UserServiceItem]):
         parent: "Model",
         item: str,
     ) -> "UserServiceItem":
-        return self.do_get_item(parent, item, for_cached=False)
+        parent = ensure.is_instance(parent, models.ServicePool)
+
+        return AssignedUserService.userservice_item(
+            self.get_qs(parent).get(uuid=process_uuid(item)),
+            props={
+                k: v
+                for k, v in models.Properties.objects.filter(
+                    owner_type="userservice", owner_id=process_uuid(item)
+                ).values_list("key", "value")
+            },
+            is_cache=self.FOR_CACHED,
+        )
+
+    @typing.override
+    def get_items(
+        self,
+        parent: "Model",
+    ) -> types.rest.ItemsResult["UserServiceItem"]:
+        parent = ensure.is_instance(parent, models.ServicePool)
+
+        # First, fetch all properties for all assigned services on this pool
+        # We can cache them, because they are going to be readed anyway...
+        properties: dict[str, typing.Any] = collections.defaultdict(dict)
+        for id, key, value in models.Properties.objects.filter(
+            owner_type="userservice",
+            owner_id__in=self.get_qs(parent).values_list("uuid", flat=True),
+        ).values_list("owner_id", "key", "value"):
+            properties[id][key] = value
+
+        return [
+            AssignedUserService.userservice_item(k, properties.get(k.uuid, {}), is_cache=self.FOR_CACHED)
+            for k in self.odata_filter(
+                self.get_qs(parent).all().prefetch_related("deployed_service", "publication", "user")
+            )
+        ]
 
     @typing.override
     def get_table(self, parent: "Model") -> types.rest.TableInfo:
@@ -328,7 +314,7 @@ class AssignedUserService(DetailHandler[UserServiceItem]):
 
         # Scope the write to this endpoint's queryset: a cached service is
         # invisible to the assigned URL and vice versa.
-        userservice = self.get_qs(self.FOR_CACHED, parent).get(uuid=process_uuid(item))
+        userservice = self.get_qs(parent).get(uuid=process_uuid(item))
         if "user_id" in fields and "auth_id" in fields:
             user = models.User.objects.get(uuid=process_uuid(fields["user_id"]))
 
@@ -392,22 +378,6 @@ class CachedUserService(AssignedUserService):
         parent = ensure.is_instance(self._parent_item, models.ServicePool)
         if not parent.capabilities().uses_cache:
             raise exceptions.rest.NotSupportedError(_("This service pool does not support cached services"))
-
-    @typing.override
-    def get_item_position(self, parent: Model, item_uuid: str) -> int:
-        return self.do_get_item_position(for_cached=True, parent=parent, item_uuid=item_uuid)
-
-    @typing.override
-    def get_items(self, parent: "Model") -> types.rest.ItemsResult["UserServiceItem"]:
-        return self.do_get_items(parent, for_cached=True)
-
-    @typing.override
-    def get_item(
-        self,
-        parent: "Model",
-        item: str,
-    ) -> "UserServiceItem":
-        return self.do_get_item(parent, item, for_cached=True)
 
     @typing.override
     def get_table(self, parent: "Model") -> types.rest.TableInfo:

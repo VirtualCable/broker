@@ -681,6 +681,15 @@ class ServicePool(UUIDModel, TaggingMixin):
         """
         return self.userServices.filter(cache_level=types.services.CacheLevel.NONE)
 
+    def all_user_services(self) -> "models.QuerySet[UserService]":
+        """
+        Utility method to access all user services (cached and assigned)
+
+        Returns:
+            A list of db records (userService) with all user services
+        """
+        return self.userServices.all()
+
     def get_max(self) -> int:
         """
         Returns the maximum number of user services allowed for this service pool.

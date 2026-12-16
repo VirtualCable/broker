@@ -73,9 +73,10 @@ class Handler(abc.ABC):
     )
 
     ROLE: typing.ClassVar[consts.Role] = consts.Role.USER  # By default, only users can access
-    SK_TYPE: typing.ClassVar[types.servers.ServerType | None] = (
-        None  # If this is a secret key handler, this is the type of server that can access it
-    )
+    # Server types whose sk- token grants access to this handler (empty = no
+    # secret-key authentication).  Immutable on purpose: handlers declare it
+    # as a frozenset literal, never mutate the shared default.
+    SK_TYPE: typing.ClassVar[frozenset[types.servers.ServerType]] = frozenset()
 
     REST_API_INFO: typing.ClassVar[types.rest.api.RestApiInfo] = types.rest.api.RestApiInfo()
     API_OPERATIONS: typing.ClassVar[dict[str, types.rest.api.Operation]] = {}
