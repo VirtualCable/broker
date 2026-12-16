@@ -26,6 +26,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 Author: Aymen Frikha, aymen.frikha at auroraiq dot cloud
+Author: Selim Masmoudi, selim.masmoudi at auroraiq dot cloud
 """
 
 # Tests read private state on purpose; test names say what they check
@@ -42,7 +43,9 @@ import ssl
 import stat
 import tempfile
 import threading
+import time
 import typing
+import uuid
 import warnings
 from collections.abc import Generator
 from unittest import mock
@@ -52,6 +55,7 @@ import urllib3.exceptions
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
+from tests.utils import vars as test_vars
 from tests.utils.test import UDSTestCase
 from uds.core.exceptions import services_generics as generics
 from uds.services.LXD.lxd import client
@@ -880,3 +884,170 @@ class TestFake(UDSTestCase):
                     inspect.signature(getattr(fixtures.FakeLXD, name)),
                     inspect.signature(getattr(client.LXDClient, name)),
                 )
+
+
+class TestLXDClientLive(UDSTestCase):
+    """
+    The client against a real LXD project. Skipped unless the [lxd] section of test-vars.ini is
+    enabled (see test_live.py for its keys).
+    """
+
+    vars: dict[str, str]
+    lxd: client.LXDClient
+
+    @typing.override
+    def setUp(self) -> None:
+        super().setUp()
+        self.vars = test_vars.get_vars("lxd")
+        if not self.vars:
+            self.skipTest("No lxd vars")
+        with open(self.vars["client_cert"], encoding="utf8") as f:
+            cert = f.read()
+        with open(self.vars["client_key"], encoding="utf8") as f:
+            key = f.read()
+        self.lxd = client.LXDClient(
+            endpoint=self.vars["endpoint"],
+            project=self.vars["project"],
+            client_cert=cert,
+            client_key=key,
+            verify_ssl=True,
+            ca_certificate="",
+            server_fingerprint=self.vars["server_fingerprint"],
+            target="",
+            timeout=10,
+        )
+        self.addCleanup(self.lxd.close)
+        self.machine = self.vars.get("fixed_machines", "").split(",")[0].strip()
+        self.template = self.vars.get("template", "").strip()
+        if not self.machine or not self.template:
+            self.skipTest("No fixed_machines or template in the [lxd] section")
+
+    def _wait(self, operation: lxd_types.Operation, timeout: int = 120) -> lxd_types.Operation:
+        """
+        Polls the operation until it ends and fails the test if it failed.
+        """
+        end = time.monotonic() + timeout
+        while operation.is_running():
+            self.assertLess(time.monotonic(), end, f"Timeout waiting for operation {operation.id}")
+            time.sleep(1)
+            try:
+                operation = self.lxd.get_operation(operation.id)
+            except lxd_exceptions.LXDNotFoundError:
+                return lxd_types.Operation(id=operation.id)  # LXD forgets finished operations
+        self.assertNotEqual(operation.status, lxd_types.OperationStatus.FAILURE, operation.err)
+        return operation
+
+    @contextlib.contextmanager
+    def _test_image(self) -> Generator[str]:
+        owner = str(uuid.uuid4())
+        operation = self._wait(self.lxd.publish_image(self.template, "UDS live test", owner))
+        fingerprint = str(operation.metadata.get("fingerprint") or "") or self.lxd.find_image(owner)
+        self.assertTrue(fingerprint)
+        try:
+            yield fingerprint
+        finally:
+            with contextlib.suppress(lxd_exceptions.LXDNotFoundError):
+                self._wait(self.lxd.delete_image(fingerprint))
+
+    @contextlib.contextmanager
+    def _test_instance(self, image: str) -> Generator[str]:
+        name = f"uds-live-{uuid.uuid4().hex[:8]}"
+        self._wait(
+            self.lxd.create_instance(
+                name,
+                image=image,
+                instance_type=lxd_types.InstanceType.CONTAINER,
+                profiles=["default"],
+                devices={},
+                owner="uds-live-test",
+            )
+        )
+        try:
+            yield name
+        finally:
+            with contextlib.suppress(lxd_exceptions.LXDNotFoundError):
+                if not self.lxd.get_state(name).status.is_stopped():
+                    self._wait(self.lxd.stop(name, force=True))
+                self._wait(self.lxd.delete_instance(name))
+
+    def test_test(self) -> None:
+        self.assertTrue(self.lxd.test())
+
+    def test_list_instances(self) -> None:
+        names = [i.name for i in self.lxd.list_instances()]
+        self.assertIn(self.machine, names)
+        self.assertIn(self.template, names)
+
+    def test_get_instance(self) -> None:
+        instance = self.lxd.get_instance(self.machine)
+        self.assertEqual(instance.name, self.machine)
+        self.assertTrue(instance.mac())
+        full = self.lxd.get_instance_full(self.machine)
+        self.assertEqual(full.instance.name, self.machine)
+        self.assertEqual(full.state.status, self.lxd.get_state(self.machine).status)
+
+    def test_get_instance_not_found(self) -> None:
+        with self.assertRaises(lxd_exceptions.LXDNotFoundError):
+            self.lxd.get_instance("uds-live-does-not-exist")
+
+    def test_profiles_and_leases(self) -> None:
+        self.assertIn("default", self.lxd.list_profiles())
+        nics = [d for d in self.lxd.get_profile_devices("default").values() if d.get("type") == "nic"]
+        self.assertTrue(nics, "The default profile has no nic")
+        if nics[0].get("network"):
+            for lease in self.lxd.list_leases(nics[0]["network"]):
+                self.assertIsInstance(lease, lxd_types.Lease)
+
+    def test_publish_find_and_delete_image(self) -> None:
+        owner = str(uuid.uuid4())
+        operation = self._wait(self.lxd.publish_image(self.template, "UDS live test", owner))
+        fingerprint = self.lxd.find_image(owner)
+        self.assertTrue(fingerprint)
+        if operation.metadata.get("fingerprint"):
+            self.assertEqual(operation.metadata["fingerprint"], fingerprint)
+        self.assertEqual(self.lxd.get_image(fingerprint).properties.get(client.IMAGE_OWNER_KEY), owner)
+        self.assertTrue(self.lxd.image_exists(fingerprint))
+        self._wait(self.lxd.delete_image(fingerprint))
+        self.assertFalse(self.lxd.image_exists(fingerprint))
+        self.assertEqual(self.lxd.find_image(owner), "")
+
+    def test_create_start_stop_delete_instance(self) -> None:
+        with self._test_image() as image, self._test_instance(image) as name:
+            instance = self.lxd.get_instance(name)
+            self.assertEqual(instance.config.get(client.CLONE_OWNER_KEY), "uds-live-test")
+            self.assertEqual(instance.description, client.CLONE_DESCRIPTION)
+            start = self.lxd.start(name)
+            self.assertIsInstance(self.lxd.running_operations_on(name), list)
+            self._wait(start)
+            self.assertTrue(self.lxd.get_state(name).status.is_running())
+            self._wait(self.lxd.stop(name, force=True))
+            self.assertTrue(self.lxd.get_state(name).status.is_stopped())
+            self._wait(self.lxd.delete_instance(name))
+            with self.assertRaises(lxd_exceptions.LXDNotFoundError):
+                self.lxd.get_instance(name)
+
+    def test_create_instance_with_an_existing_name(self) -> None:
+        with self._test_image() as image, self.assertRaises(lxd_exceptions.LXDAlreadyExistsError):
+            self.lxd.create_instance(
+                self.machine,
+                image=image,
+                instance_type=lxd_types.InstanceType.CONTAINER,
+                profiles=["default"],
+                devices={},
+                owner="uds-live-test",
+            )
+
+    def test_snapshots(self) -> None:
+        with self._test_image() as image, self._test_instance(image) as name:
+            self._wait(self.lxd.create_snapshot(name, "uds-live-snapshot"))
+            self.assertIn("uds-live-snapshot", self.lxd.snapshot_names(name))
+            self._wait(self.lxd.restore_snapshot(name, "uds-live-snapshot"))  # Stopped, as LXD requires
+
+    def test_get_operation(self) -> None:
+        with self._test_image() as image, self._test_instance(image) as name:
+            start = self.lxd.start(name)
+            if start.id:
+                self.assertEqual(self.lxd.get_operation(start.id).id, start.id)
+            self._wait(start)
+        with self.assertRaises(lxd_exceptions.LXDNotFoundError):
+            self.lxd.get_operation(str(uuid.uuid4()))
