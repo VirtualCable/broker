@@ -476,8 +476,10 @@ class ServicePool(UUIDModel, TaggingMixin):
     def mark_old_userservices_as_removable(
         self,
         active_publication: "ServicePoolPublication | None",
+        *,
         skip_assigned: bool = False,
         skip_cached: bool = False,
+        only_publication: "ServicePoolPublication | None" = None,
     ) -> None:
         """
         Used when a new publication is finished.
@@ -492,6 +494,11 @@ class ServicePool(UUIDModel, TaggingMixin):
         Args:
             active_publication: Active publication used as "current" publication to make checks
             skip_assigned: If true, assigned services will not be marked as removable
+            skip_cached: If true, cached services will not be marked as removable
+            only_publication: If set, only user services of this publication are processed,
+                instead of all non-active publications. Used by the session timeout cleaner
+                so each publication's machines live their full session timeout, even if a
+                newer publication was created in between.
 
         """
         now = sql_now()
@@ -501,7 +508,10 @@ class ServicePool(UUIDModel, TaggingMixin):
         if active_publication is None:
             logger.error("No active publication, don't know what to erase!!! (ds = %s)", self)
             return
-        for non_active_publication in self.publications.exclude(id=active_publication.id):
+        non_active_publications = self.publications.exclude(id=active_publication.id)
+        if only_publication is not None:
+            non_active_publications = non_active_publications.filter(id=only_publication.id)
+        for non_active_publication in non_active_publications:
             for userservice in non_active_publication.userServices.filter(state=types.states.State.PREPARING):
                 userservice.cancel()
             with transaction.atomic():
