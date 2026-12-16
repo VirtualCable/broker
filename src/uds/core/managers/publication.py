@@ -88,7 +88,13 @@ class PublicationOldMachinesCleaner(DelayedTask):
                         "Service maked as removable due to publication session timeout", log.LogLevel.INFO
                     )
                 # .update(in_use=False, state_date=now)
-                servicepool_publication.deployed_service.mark_old_userservices_as_removable(current_publication)
+                # Only mark this publication's machines: each publication's cleaner fires at its own
+                # session timeout, so a newer publication created in between keeps its machines alive
+                # for their full timeout (e.g. cache machines moved to L0 by an external process).
+                servicepool_publication.deployed_service.mark_old_userservices_as_removable(
+                    current_publication,
+                    only_publication=servicepool_publication,
+                )
         except Exception:  #  nosec: Removed publication, no problem at all, just continue
             pass
 
@@ -177,7 +183,7 @@ class PublicationFinishChecker(DelayedTask):
                         old.set_state(State.REMOVABLE)
 
                         is_locked = publication.deployed_service.state == State.LOCKED
-                        skip_cached = config.GlobalConfig.ALT_LOCKED_PUBLISH_METHOD.as_bool() and is_locked
+                        alt_lock_pm = config.GlobalConfig.ALT_LOCKED_PUBLISH_METHOD.as_bool() and is_locked
 
                         osm = publication.deployed_service.osmanager
                         # If os manager says "machine is persistent", do not try to delete "previous version" assigned machines
@@ -190,10 +196,11 @@ class PublicationFinishChecker(DelayedTask):
                             )
                             publication.deployed_service.mark_old_userservices_as_removable(
                                 publication,
-                                skip_cached=skip_cached,
+                                skip_assigned=alt_lock_pm,
+                                skip_cached=alt_lock_pm,
                             )
                         else:  # Remove only cache services, not assigned
-                            if skip_cached:
+                            if alt_lock_pm:
                                 pc = PublicationOldMachinesCleaner(old.id)
                                 pc.register(
                                     GlobalConfig.SESSION_EXPIRE_TIME.as_int(True) * 3600,
@@ -202,8 +209,8 @@ class PublicationFinishChecker(DelayedTask):
                                 )
                             publication.deployed_service.mark_old_userservices_as_removable(
                                 publication,
-                                True,
-                                skip_cached=skip_cached,
+                                skip_assigned=True,
+                                skip_cached=alt_lock_pm,
                             )
 
                     publication.set_state(State.USABLE)
