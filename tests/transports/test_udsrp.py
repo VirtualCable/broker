@@ -101,15 +101,15 @@ class UdsRPTransportTest(UDSTestCase):
 
     # --- Client params -------------------------------------------------
 
-    def test_ticket_payload_has_no_ticket_auth_marker(self) -> None:
+    def test_ticket_payload_enables_ticket_auth(self) -> None:
         payload = self._payload(self._transport())
 
-        self.assertNotIn("ticket_auth", payload)
+        self.assertTrue(payload["ticket_auth"])
 
-    def test_direct_script_ticket_has_no_ticket_auth_marker(self) -> None:
+    def test_direct_script_marks_ticket_for_ticket_auth(self) -> None:
         params, create_for_tunnel = self._script_params(self._transport())
 
-        self.assertNotIn("ticket_auth", create_for_tunnel.call_args.kwargs["extra"])
+        self.assertTrue(create_for_tunnel.call_args.kwargs["extra"]["ticket_auth"])
         self.assertNotIn("token", params)
 
     def test_default_params_shape(self) -> None:
@@ -458,10 +458,10 @@ class TUdsRPTransportTest(UDSTestCase):
         )
         self.assertNotIn("password", params)
 
-    def test_tunnel_script_ticket_has_no_ticket_auth_marker(self) -> None:
+    def test_tunnel_script_marks_ticket_for_ticket_auth(self) -> None:
         params, create_for_tunnel = self._script_params(self._transport())
 
-        self.assertNotIn("ticket_auth", create_for_tunnel.call_args.kwargs["extra"])
+        self.assertTrue(create_for_tunnel.call_args.kwargs["extra"]["ticket_auth"])
         self.assertNotIn("token", params)
 
     def test_tunnel_ticket_carries_same_payload_as_direct(self) -> None:
