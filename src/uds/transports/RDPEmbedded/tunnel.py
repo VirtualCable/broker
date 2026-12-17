@@ -61,7 +61,7 @@ class TRDPEmbeddedTransport(BaseRDPEmbeddedTransport):
     type_type = "TRDPEmbeddedTransport"
     type_description = _("RDP Embedded Client. Tunneled connection.")
     icon_file = "rdp-tunnel.png"
-    group = types.transports.Grouping.TUNNELED
+    type_group = types.transports.Grouping.TUNNELED
 
     tunnel = fields.tunnel_field()
     startup_time = fields.tunnel_startup_time_secs()

@@ -25,7 +25,7 @@
 # OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 # ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
-Provider types are clustered in the administration "New" menu by ``group``.
+Provider types are clustered in the administration "New" menu by ``type_group``.
 
 Author: Andres Schumann, aschumann at virtualcable dot es
 Author: Janier Rodríguez, jrodriguez at virtualcable dot es
@@ -69,17 +69,17 @@ class ProviderGroupingTest(rest.test.RESTTestCase):
         self.login()
 
     def test_base_provider_defaults_to_other(self) -> None:
-        self.assertEqual(services.ServiceProvider.group, Grouping.OTHER)
+        self.assertEqual(services.ServiceProvider.type_group, Grouping.OTHER)
 
     def test_open_providers_have_their_group(self) -> None:
         for provider_type, expected in OPEN_PROVIDER_GROUPS.items():
             with self.subTest(provider=provider_type.__name__):
-                self.assertEqual(provider_type.group, expected)
+                self.assertEqual(provider_type.type_group, expected)
 
     def test_every_registered_provider_has_a_valid_group(self) -> None:
         for provider_type in services.factory().providers().values():
             with self.subTest(provider=provider_type.__name__):
-                self.assertIsInstance(provider_type.group, Grouping)
+                self.assertIsInstance(provider_type.type_group, Grouping)
 
     def test_rest_types_expose_group_of_every_provider(self) -> None:
         response = self.client.rest_get("providers/types")
@@ -87,7 +87,7 @@ class ProviderGroupingTest(rest.test.RESTTestCase):
         exposed = {item["type"]: item["group"] for item in response.json()}
         for provider_type in services.factory().providers().values():
             with self.subTest(provider=provider_type.__name__):
-                self.assertEqual(exposed[provider_type.mod_type()], provider_type.group.value)
+                self.assertEqual(exposed[provider_type.mod_type()], provider_type.mod_group())
 
     def test_rest_types_come_in_the_order_of_their_groups(self) -> None:
         # The administration builds its "New" menu in the order the types arrive
@@ -98,7 +98,10 @@ class ProviderGroupingTest(rest.test.RESTTestCase):
 
         response = self.client.rest_get("providers/types")
         self.assertEqual(response.status_code, 200)
-        positions = [group_order.index(providers[item["type"]].group) for item in response.json()]
+        positions = [
+            group_order.index(typing.cast(Grouping, providers[item["type"]].type_group))
+            for item in response.json()
+        ]
 
         self.assertEqual(positions, sorted(positions))
         self.assertGreater(len(set(positions)), 1)
@@ -107,7 +110,7 @@ class ProviderGroupingTest(rest.test.RESTTestCase):
         def translated(text: str) -> str:
             return f"translated:{text}"
 
-        with mock.patch("uds.REST.model.base._", side_effect=translated):
+        with mock.patch("uds.core.module._", side_effect=translated):
             response = self.client.rest_get("providers/types")
         self.assertEqual(response.status_code, 200)
         exposed = {item["type"]: item["group"] for item in response.json()}

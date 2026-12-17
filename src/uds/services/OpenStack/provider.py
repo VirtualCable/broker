@@ -95,7 +95,7 @@ class OpenStackProvider(ServiceProvider):
     # : BEFORE sending it to administration interface, so don't forget to
     # : mark it as _ (using gettext_noop)
     icon_file = "openstack.png"
-    group = types.services.ProviderGrouping.CLOUD_PROVIDERS
+    type_group = types.services.ProviderGrouping.CLOUD_PROVIDERS
 
     # now comes the form fields
     # There is always two fields that are requested to the admin, that are:
@@ -221,8 +221,13 @@ class OpenStackProvider(ServiceProvider):
         if values is not None:
             self.timeout.value = validators.validate_timeout(self.timeout.value)
             # Ensure that the project_id is provided if application credential method, so it's bound to the application credential
-            if self.auth_method.value == openstack_types.AuthMethod.APPLICATION_CREDENTIAL and self.project_id.value:
-                raise exceptions.ui.ValidationError(_("Project Id not allowed when using Application Credential"))
+            if (
+                self.auth_method.value == openstack_types.AuthMethod.APPLICATION_CREDENTIAL
+                and self.project_id.value
+            ):
+                raise exceptions.ui.ValidationError(
+                    _("Project Id not allowed when using Application Credential")
+                )
 
     def api(self, projectid: str | None = None, region: str | None = None) -> client.OpenStackClient:
         projectid = projectid or self.project_id.value or None

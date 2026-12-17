@@ -63,12 +63,16 @@ def cache_key_helper(self: "OpenshiftProvider") -> str:
 
 
 class OpenshiftProvider(ServiceProvider):
-    offers: typing.ClassVar[list[type["Service"]]] = [OpenshiftService, OpenshiftLinkedService, OpenshiftServiceFixed]
+    offers: typing.ClassVar[list[type["Service"]]] = [
+        OpenshiftService,
+        OpenshiftLinkedService,
+        OpenshiftServiceFixed,
+    ]
     type_name = _("Openshift")
     type_type = "OpenshiftProvider"
     type_description = _("Openshift based VMs provider")
     icon_file = "provider.png"
-    group = core_types.services.ProviderGrouping.CLOUD_PROVIDERS
+    type_group = core_types.services.ProviderGrouping.CLOUD_PROVIDERS
 
     # Gui
     cluster_url = gui.TextField(
@@ -148,7 +152,9 @@ class OpenshiftProvider(ServiceProvider):
 
     @staticmethod
     @typing.override
-    def test(env: "environment.Environment", data: "core_types.core.ValuesType") -> "core_types.core.TestResult":
+    def test(
+        env: "environment.Environment", data: "core_types.core.ValuesType"
+    ) -> "core_types.core.TestResult":
         ov = OpenshiftProvider(env, data)
         if ov.test_connection() is True:
             return core_types.core.TestResult(True, _("Connection works fine"))

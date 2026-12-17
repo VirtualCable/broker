@@ -119,6 +119,11 @@ class Module(UserInterface, Environmentable, Serializable, abc.ABC):
     # This is expected to be png, use this format always
     icon_file: typing.ClassVar[str] = "base.png"
 
+    # : Group used to cluster this module type (i.e. in the administration "New" menu).
+    # : None means the type does not belong to any group. Descendants may use a
+    # : StrEnum (as ProviderGrouping or transports Grouping) to declare it.
+    type_group: typing.ClassVar[str | None] = None
+
     # if this modules is marked as "Experimental"
     experimental: typing.ClassVar[bool] = False
 
@@ -277,6 +282,20 @@ class Module(UserInterface, Environmentable, Serializable, abc.ABC):
             Translated type name (using gettext)
         """
         return _(cls.type_name)
+
+    @classmethod
+    def mod_group(cls: type["Module"]) -> str | None:
+        """
+        Returns the "translated" type_group, that is, using gettext for
+        transforming cls.type_group, or None if the type has no group.
+
+        Args:
+            cls: This is a class method, so cls is the class
+
+        Returns:
+            Translated group name (using gettext), or None if ungrouped
+        """
+        return _(cls.type_group) if cls.type_group else None
 
     @classmethod
     def mod_type(cls: type["Module"]) -> str:

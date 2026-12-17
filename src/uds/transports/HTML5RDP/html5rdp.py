@@ -64,7 +64,7 @@ class HTML5RDPTransport(transports.Transport):
     own_link = True
     supported_oss = consts.os.ALL_OS_LIST
     PROTOCOL = types.transports.Protocol.RDP
-    group = types.transports.Grouping.TUNNELED
+    type_group = types.transports.Grouping.TUNNELED
 
     tunnel = fields.tunnel_field()
 

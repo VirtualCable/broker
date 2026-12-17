@@ -90,7 +90,7 @@ class OGProvider(ServiceProvider):
     # : BEFORE sending it to administration interface, so don't forget to
     # : mark it as _ (using gettext_noop)
     icon_file = "provider.png"
-    group = types.services.ProviderGrouping.EXISTING_MACHINES
+    type_group = types.services.ProviderGrouping.EXISTING_MACHINES
 
     # now comes the form fields
     # There is always two fields that are requested to the admin, that are:
@@ -209,9 +209,9 @@ class OGProvider(ServiceProvider):
             if self.api.version[0:5] < MIN_VERSION:
                 return types.core.TestResult(
                     False,
-                    _("OpenGnsys version is not supported (required version 1.1.0 or newer and found {})").format(
-                        self.api.version
-                    ),
+                    _(
+                        "OpenGnsys version is not supported (required version 1.1.0 or newer and found {})"
+                    ).format(self.api.version),
                 )
         except Exception as e:
             logger.exception("Error")

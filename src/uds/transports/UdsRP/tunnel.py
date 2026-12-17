@@ -60,7 +60,7 @@ class TUdsRPTransport(BaseUdsRPTransport):
     type_type = "TUdsRPTransport"
     type_description = _("UDS Remote Protocol client. Tunneled connection.")
     icon_file = "udsrp.png"
-    group = types.transports.Grouping.TUNNELED
+    type_group = types.transports.Grouping.TUNNELED
 
     tunnel = fields.tunnel_field()
     startup_time = fields.tunnel_startup_time_secs()

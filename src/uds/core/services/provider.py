@@ -110,7 +110,7 @@ class ServiceProvider(module.Module):
     icon_file = "provider.png"
 
     # : Group used to cluster this provider type in the administration "New" menu.
-    group: typing.ClassVar[types.services.ProviderGrouping] = types.services.ProviderGrouping.OTHER
+    type_group = types.services.ProviderGrouping.OTHER
 
     # : This defines the maximum number of concurrent services that should be in state "in preparation" for this provider
     # : Default is return the GlobalConfig value of GlobalConfig.MAX_PREPARING_SERVICES

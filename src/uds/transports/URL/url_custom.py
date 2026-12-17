@@ -62,7 +62,7 @@ class URLCustomTransport(transports.Transport):
     own_link = True
     supported_oss = consts.os.ALL_OS_LIST
     PROTOCOL = types.transports.Protocol.OTHER
-    group = types.transports.Grouping.DIRECT
+    type_group = types.transports.Grouping.DIRECT
 
     url_pattern = gui.TextField(
         label=_("URL Pattern"),

@@ -420,8 +420,8 @@ class TUdsRPTransportTest(UDSTestCase):
             return params, create_for_tunnel
 
     def test_group_is_tunneled(self) -> None:
-        self.assertEqual(TUdsRPTransport.group, types.transports.Grouping.TUNNELED)
-        self.assertEqual(UdsRPTransport.group, types.transports.Grouping.DIRECT)
+        self.assertEqual(TUdsRPTransport.type_group, types.transports.Grouping.TUNNELED)
+        self.assertEqual(UdsRPTransport.type_group, types.transports.Grouping.DIRECT)
 
     def test_transport_exposes_every_base_field(self) -> None:
         expected = set(BaseUdsRPTransport._gui_fields_template)

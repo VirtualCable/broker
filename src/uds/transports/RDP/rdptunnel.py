@@ -63,7 +63,7 @@ class TRDPTransport(BaseRDPTransport):
     type_name = _("RDP")
     type_type = "TSRDPTransport"
     type_description = _("RDP Protocol. Tunneled connection.")
-    group = types.transports.Grouping.TUNNELED
+    type_group = types.transports.Grouping.TUNNELED
 
     tunnel = fields.tunnel_field()
 

@@ -63,7 +63,7 @@ class TSPICETransport(BaseSpiceTransport):
     type_type = "TSSPICETransport"
     type_description = _("SPICE Protocol. Tunneled connection.")
     protocol = types.transports.Protocol.SPICE
-    group = types.transports.Grouping.TUNNELED
+    type_group = types.transports.Grouping.TUNNELED
 
     tunnel = fields.tunnel_field()
     startup_time = fields.tunnel_startup_time_secs()

@@ -61,7 +61,7 @@ class TestTransport(transports.Transport):
     own_link = True
     supported_oss = consts.os.ALL_OS_LIST
     PROTOCOL = types.transports.Protocol.OTHER
-    group = types.transports.Grouping.DIRECT
+    type_group = types.transports.Grouping.DIRECT
 
     test_url = gui.TextField(
         label=_("URL Pattern"),

@@ -61,7 +61,7 @@ class PhysicalMachinesProvider(services.ServiceProvider):
     type_type = "PhysicalMachinesServiceProvider"
     type_description = _("Provides connection to machines by IP")
     icon_file = "provider.png"
-    group = types.services.ProviderGrouping.EXISTING_MACHINES
+    type_group = types.services.ProviderGrouping.EXISTING_MACHINES
 
     offers: typing.ClassVar[list[type["Service"]]] = [IPMachinesService, IPSingleMachineService]
 
@@ -101,7 +101,9 @@ class PhysicalMachinesProvider(services.ServiceProvider):
 
             for section in config.sections():
                 if section not in VALID_CONFIG_SECTIONS:
-                    raise exceptions.ui.ValidationError(_("Invalid section in advanced configuration: ") + section)
+                    raise exceptions.ui.ValidationError(
+                        _("Invalid section in advanced configuration: ") + section
+                    )
 
             # Sections are valid, check values
             # wol section
