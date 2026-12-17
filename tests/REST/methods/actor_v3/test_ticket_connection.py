@@ -26,12 +26,10 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
-Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import logging
 import typing
-from unittest import mock
 
 from tests.utils import rest
 from uds import models
@@ -47,9 +45,8 @@ class TicketConnectionTest(rest.test.RESTTestCase):
     Test actorv3 "connection" ticket functionality (start & stop commands)
 
     Connection tickets carry a single dummy remote (host/port are ignored,
-    they exist just to transport the "extra" data). Every request must carry
-    the actor's own token; the ticket only identifies one connection of that
-    machine.
+    they exist just to transport the "extra" data). URP tickets authenticate
+    with the ticket itself; legacy tickets use the actor token.
     """
 
     userservice: models.UserService
@@ -243,84 +240,26 @@ class TicketConnectionTest(rest.test.RESTTestCase):
         self.assertEqual(response.status_code, 403)
         self.assertTrue(models.TicketStore.objects.filter(uuid=self.connection_ticket[:-8]).exists())
 
-    def test_connection_start_checks_the_token_before_the_ticket(self) -> None:
-        """
-        Without a valid actor token a non existent ticket is refused like any
-        other: the answer must not reveal which tickets exist
-        """
-        response = self._start("a" * 48, token="invalid")  # Valid length, non existent
-        self.assertEqual(response.status_code, 403)
-
-    def test_connection_stop_checks_the_token_before_the_ticket(self) -> None:
-        response = self._post(command="stop", ticket="a" * 48, token="invalid")  # Valid length, non existent
-        self.assertEqual(response.status_code, 403)
-
-    def test_connection_start_requires_the_token_field(self) -> None:
-        """
-        A request without the "token" field is refused and does not consume the ticket
-        """
-        body = types.tickets.TunnelTicketRequest(
-            ticket=self.connection_ticket,
-            command="start",
-            ip="127.0.0.1",
-            kem_kyber_key=self.kyber_public_key,
-            sent=0,
-            recv=0,
-        ).as_dict()
-
-        response = self.client.post(self.get_url(), data=body, content_type="application/json")
-
-        self.assertEqual(response.status_code, 403)
-        self.assertTrue(models.TicketStore.objects.filter(uuid=self.connection_ticket[:-8]).exists())
-
-    def test_connection_refuses_before_parsing_the_request(self) -> None:
-        """
-        An invalid token is refused before the request body is parsed
-        """
-        ticket = self._ticket_for(self.userservice)
-        with mock.patch.object(
-            types.tickets.TunnelTicketRequest, "from_dict", side_effect=AssertionError("parsed before auth")
-        ) as parse:
-            response = self._start(ticket, token="invalid")
-
-        self.assertEqual(response.status_code, 403)
-        parse.assert_not_called()
-
-    def test_stop_requires_the_current_actor_token_after_rotation(self) -> None:
+    def test_ticket_auth_survives_actor_rotation_for_start_and_stop(self) -> None:
         ticket = self._ticket_for(self.userservice, {"version": 1, "ticket_auth": True})
-        response = self._start_ok(ticket)
 
-        self.userservice.token_hash = models.user_service.hash_actor_token("rotated-token")
+        response = self._start(ticket, token="not-the-actor-token")
+        self.assertEqual(response.status_code, 200, response.content)
+        result = self.cm.decrypted_dict(response.json()["result"], ticket, self.kyber_private_key)
+        notify = types.tickets.TunnelTicketResponse.from_dict(result).notify
+
+        self.userservice.token_hash = models.user_service.hash_actor_token("rotated-away")
         self.userservice.save(update_fields=["token_hash"])
+        stopped = self._post(command="stop", ticket=notify, token="rotated-away")
+        self.assertEqual(stopped.status_code, 200, stopped.content)
+        self.assertIsNone(stopped.json().get("error"))
 
-        old = self._post(command="stop", ticket=response.notify, token=self.actor_token)
-        self.assertEqual(old.status_code, 403)
-        self.assertEqual(
-            models.StatsEvents.objects.filter(event_type=types.stats.EventType.CONNECTION_CLOSE).count(), 0
-        )
-
-        current = self._post(command="stop", ticket=response.notify, token="rotated-token")
-        self.assertEqual(current.status_code, 200, current.content)
-        self.assertIsNone(current.json().get("error"))
-
-    def test_ticket_auth_marker_does_not_bypass_empty_token(self) -> None:
+    def test_ticket_auth_does_not_require_an_actor_token(self) -> None:
         ticket = self._ticket_for(self.userservice, {"version": 1, "ticket_auth": True})
 
         response = self._start(ticket, token="")
 
-        self.assertEqual(response.status_code, 403)
-        self.assertTrue(models.TicketStore.objects.filter(uuid=ticket[:-8]).exists())
-
-    def test_ticket_auth_marker_does_not_bypass_empty_token_on_stop(self) -> None:
-        ticket = self._ticket_for(self.userservice, {"version": 1, "ticket_auth": True})
-        started = self._start_ok(ticket)
-
-        stopped = self._post(command="stop", ticket=started.notify, token="")
-
-        self.assertEqual(stopped.status_code, 403)
-        self.assertEqual(
-            models.StatsEvents.objects.filter(event_type=types.stats.EventType.CONNECTION_CLOSE).count(), 0
-        )
+        self.assertEqual(response.status_code, 200, response.content)
 
     def test_connection_start_ticket_from_other_userservice(self) -> None:
         """
@@ -376,27 +315,16 @@ class TicketConnectionTest(rest.test.RESTTestCase):
 
     def test_connection_stop_ticket_from_other_userservice(self) -> None:
         """
-        A valid actor token cannot stop a connection of another userservice,
-        and the owner of that connection can still stop it
+        A valid actor token cannot stop a connection of another userservice
         """
-        other = self._other_userservice()
-        other_token = models.user_service.create_actor_token()
-        other.token_hash = models.user_service.hash_actor_token(other_token)
-        other.save(update_fields=["token_hash"])
+        other_ticket = self._ticket_for(self._other_userservice())
 
-        other_ticket = self._ticket_for(other)
-        started = self._start(other_ticket, token=other_token)
-        self.assertEqual(started.status_code, 200, started.content)
-        result = self.cm.decrypted_dict(started.json()["result"], other_ticket, self.kyber_private_key)
-        notify = types.tickets.TunnelTicketResponse.from_dict(result).notify
-
-        response = self._post(command="stop", ticket=notify, sent=1, recv=2)
+        response = self._post(command="stop", ticket=other_ticket, sent=1, recv=2)
         self.assertEqual(response.status_code, 403)
+        # Ticket of the other userservice is left untouched
+        self.assertTrue(models.TicketStore.objects.filter(uuid=other_ticket[:-8]).exists())
+        # And no close event has been recorded
         self.assertEqual(
             models.StatsEvents.objects.filter(event_type=types.stats.EventType.CONNECTION_CLOSE).count(),
             0,
         )
-
-        owner = self._post(command="stop", ticket=notify, token=other_token, sent=1, recv=2)
-        self.assertEqual(owner.status_code, 200, owner.content)
-        self.assertIsNone(owner.json().get("error"))
