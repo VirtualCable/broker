@@ -27,6 +27,7 @@
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
 Author: Janier Rodríguez, jrodriguez at virtualcable dot es
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import collections.abc
@@ -842,13 +843,6 @@ class Ticket(ActorV3Action):
 
     NAME = "ticket"
 
-    def get_connection_userservice(self, ticket: types.tickets.TunnelTicket) -> models.UserService:
-        if not any(remote.extra.get("ticket_auth") is True for remote in ticket.remotes):
-            return self.get_userservice()
-        if ticket.userservice is None:
-            raise exceptions.rest.BlockAccess()
-        return ticket.userservice
-
     @typing.override
     def action(self) -> dict[str, typing.Any]:
         logger.debug("Args: %s,  Params: %s", self._args, sanitize_params(self._params))
@@ -891,6 +885,7 @@ class Ticket(ActorV3Action):
                         )
                     )
                 case "connection":
+                    userservice = self.get_userservice()
                     req = types.tickets.TunnelTicketRequest.from_dict(self._params)
 
                     match req.command:
@@ -906,8 +901,6 @@ class Ticket(ActorV3Action):
                                 raise Exception(
                                     "Ticket has no associated userservice or the userservice has no user"
                                 )
-
-                            userservice = self.get_connection_userservice(ticket)
 
                             # If the userservice does not match...
                             if ticket.userservice.uuid != userservice.uuid:
@@ -957,8 +950,6 @@ class Ticket(ActorV3Action):
                                 raise Exception(
                                     "Ticket has no associated userservice or the userservice has no user"
                                 )
-
-                            userservice = self.get_connection_userservice(ticket)
 
                             # If the userservice does not match...
                             if ticket.userservice.uuid != userservice.uuid:
