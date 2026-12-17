@@ -37,7 +37,7 @@ from uds.osmanagers.WindowsOsManager import register_remote_protocol_installers
 
 WINDOWS_INSTALLER = f"UDSRemoteProtocolSetup-{VERSION}.exe"
 TEST_BUILD = f"UDSRemoteProtocolSetup-{VERSION}-TEST.exe"
-NO_SIGNED_BUILD = f"UDSRemoteProtocolSetup-{VERSION}-NO-SIGNED.exe"
+UNSIGNED_BUILD = f"UDSRemoteProtocolSetup-{VERSION}-UNSIGNED.exe"
 LINUX_DEBIAN = "udsremote-server_1.0.0-1~debian13_amd64.deb"
 LINUX_UBUNTU = "udsremote-server_1.0.0-1~ubuntu2604_amd64.deb"
 WINDOWS_MIMETYPE = "application/vnd.microsoft.portable-executable"
@@ -95,7 +95,7 @@ class WindowsOsManagerDownloadsTest(UDSTestCase):
 
     def test_test_and_unsigned_builds_are_never_registered(self) -> None:
         self.put(TEST_BUILD)
-        self.put(NO_SIGNED_BUILD)
+        self.put(UNSIGNED_BUILD)
         self.assertEqual(self.registered(), [])
 
     def test_other_files_are_not_registered(self) -> None:

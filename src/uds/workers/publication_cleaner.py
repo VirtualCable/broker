@@ -32,12 +32,14 @@ Author: Adolfo Gómez, dkmaster at dkmon dot com
 import logging
 import typing
 
+from datetime import datetime
 from datetime import timedelta
 
 from uds.core.exceptions.services import PublishException
 from uds.core.jobs import Job
 from uds.core.managers import publication_manager
 from uds.core.types.states import State
+from uds.core.util import log
 from uds.core.util.config import GlobalConfig
 from uds.core.util.model import sql_now
 from uds.models import ServicePoolPublication
@@ -65,13 +67,53 @@ class PublicationCleaner(Job):
     def next_execution_delay(self) -> int:
         return GlobalConfig.REMOVAL_CHECK.as_int()
 
+    @staticmethod
+    def _clean_stale_services(removable: ServicePoolPublication, stale_since: datetime) -> None:
+        """
+        A removable publication older than twice the session expire time should have no live
+        user services left. If it still has them (e.g. a database failure left the cleanup
+        half-done), they are stale: force their removal so the publication can be unpublished.
+        Without this, the publication would block forever on "services in process".
+        """
+        if removable.state_date >= stale_since:
+            return
+        # Only "live" services: those already removing/canceling are in course and
+        # will reach info states on their own, don't interfere with them
+        stale_services = removable.userServices.filter(state__in=State.VALID_STATES)
+        if not stale_services.exists():
+            return
+        logger.warning(
+            "Publication %s has been removable for more than twice the session expire time "
+            "and still has %d live user services. Forcing their removal",
+            removable,
+            stale_services.count(),
+        )
+        for user_service in stale_services:
+            try:
+                if user_service.is_preparing():
+                    # Same as mark_old_userservices_as_removable does with preparing items
+                    user_service.cancel()
+                else:
+                    # Same flow as the session timeout cleaner: mark as not in use and
+                    # removable, so UserServiceRemover destroys them with provider checks
+                    user_service.set_in_use(False)
+                    user_service.log(
+                        "Service marked as removable: stale publication cleanup",
+                        log.LogLevel.WARNING,
+                    )
+                    user_service.set_state(State.REMOVABLE)
+            except Exception:
+                logger.exception("Error forcing removal of stale user service %s", user_service)
+
     @typing.override
     def run(self) -> None:
+        stale_since = sql_now() - timedelta(hours=GlobalConfig.SESSION_EXPIRE_TIME.as_int(True) * 2)
         removables = ServicePoolPublication.objects.filter(
             state=State.REMOVABLE,
             deployed_service__service__provider__maintenance_mode=False,
         )
         for removable in removables:
+            self._clean_stale_services(removable, stale_since)
             try:
                 publication_manager().unpublish(removable)
             except PublishException:  # Can say that it cant be removed right now
