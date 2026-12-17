@@ -156,6 +156,7 @@ def assert_servicepool_is(
         "pool_group_thumb",
         "usage",
         "osmanager_id",
+        "locked",
         # API field was renamed from `fallbackAccess` (DB column) to
         # `fallback_access` (snake_case API). The DB column keeps its
         # camelCase name; the handler translates the names at the boundary.

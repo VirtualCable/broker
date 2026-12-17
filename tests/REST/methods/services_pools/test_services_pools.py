@@ -182,6 +182,7 @@ class ServicePoolTest(rest.test.RESTTestCase):
         item: dict[str, typing.Any] = response.json()
         self.assertIn("id", item)
         self.assertEqual(item["name"], "smoke-create")
+        self.assertIs(item["locked"], False)
 
         after = self._pool_count_in_db()
         self.assertEqual(after, before + 1, "PUT create must add exactly one ServicePool")

@@ -139,6 +139,7 @@ class ServicePoolItem(types.rest.BaseRestItem):
     pool_group_name: str | types.rest.NotRequired = types.rest.NotRequired.field()
     pool_group_thumb: str | types.rest.NotRequired = types.rest.NotRequired.field()
     usage: str | types.rest.NotRequired = types.rest.NotRequired.field()
+    locked: bool = False
 
 
 # Same label the table shows for pools without a group, so filter and order agree.
@@ -470,6 +471,7 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
             parent_type=item.service.data_type,
             comments=item.comments,
             state=state,
+            locked=item.is_locked(),
             thumb=item.image.thumb64 if item.image is not None else DEFAULT_THUMB_BASE64,
             account=item.account.name if item.account is not None else "",
             account_id=item.account.uuid if item.account is not None else None,
