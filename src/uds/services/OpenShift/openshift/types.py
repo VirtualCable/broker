@@ -287,6 +287,11 @@ class VM:
     def is_running(self) -> bool:
         return self.status.is_running()
 
+    def is_uds_managed(self) -> bool:
+        # Clones are named with the basename (UDS and three letters by default, no dash); publications are uds-pub-*.
+        # The basename keeps its case, so the prefix is compared ignoring it.
+        return self.name[:3].lower() == "uds"
+
     @staticmethod
     def from_dict(dictionary: collections.abc.MutableMapping[str, typing.Any]) -> "VM":
         try:

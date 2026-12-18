@@ -180,7 +180,7 @@ class OpenshiftService(DynamicService):
             [
                 gui.choice_item(template.name, f"{template.name} ({template.namespace})")
                 for template in self.provider().api.list_vms()
-                if template.is_usable() and not template.name.startswith("uds-")
+                if template.is_usable() and not template.is_uds_managed()
             ]
         )
 
