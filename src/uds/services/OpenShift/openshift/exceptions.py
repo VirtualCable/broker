@@ -44,9 +44,48 @@ class OpenshiftAuthError(OpenshiftError, exceptions.services.generics.FatalError
     pass
 
 
+class OpenshiftOAuthUnavailableError(OpenshiftAuthError):
+    pass
+
+
 class OpenshiftPermissionError(OpenshiftError, exceptions.services.generics.FatalError):
     pass
 
 
 class OpenshiftNotFoundError(OpenshiftError, exceptions.services.generics.NotFoundError):
     pass
+
+
+class OpenshiftConflictError(OpenshiftError):
+    pass
+
+
+class OpenshiftRefusedError(OpenshiftError):
+    pass
+
+
+class OpenshiftUnreadableError(OpenshiftError):
+    """
+    The VM could not be read and the cause is not an answer of the API (an unexpected exception): it does
+    not clear by itself.
+    """
+
+
+def is_transient(error: OpenshiftError) -> bool:
+    """
+    A failure that clears by itself: the API gave no usable answer (a timeout, a server error, throttling,
+    an OAuth service that is down). A refusal, a missing permission, a VM that is gone or one that cannot be
+    read for good does not clear.
+    """
+    if isinstance(error, OpenshiftOAuthUnavailableError):
+        return True
+    return not isinstance(
+        error,
+        (
+            OpenshiftAuthError,
+            OpenshiftPermissionError,
+            OpenshiftNotFoundError,
+            OpenshiftRefusedError,
+            OpenshiftUnreadableError,
+        ),
+    )

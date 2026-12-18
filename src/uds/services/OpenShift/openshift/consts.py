@@ -49,3 +49,6 @@ CACHE_DURATION_LONG: typing.Final[int] = consts.cache.EXTREME_CACHE_TIMEOUT
 
 MAX_ITEMS_PER_REQUEST: typing.Final[int] = 25  # Max instances per request
 MAX_STATUS_MESSAGE_LENGTH: typing.Final[int] = 200
+# Total attempts at a write that the API refuses because the VM changed since it was read
+MAX_UPDATE_ATTEMPTS: typing.Final[int] = 3
+

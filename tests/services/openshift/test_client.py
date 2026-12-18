@@ -40,6 +40,7 @@ import requests
 from tests.utils import vars
 from tests.utils.test import UDSTransactionTestCase
 from uds.services.OpenShift.openshift import client as openshift_client
+from uds.services.OpenShift.openshift import consts as openshift_consts
 from uds.services.OpenShift.openshift import exceptions as openshift_exceptions
 from uds.services.OpenShift.openshift import types as openshift_types
 
@@ -689,6 +690,31 @@ class TestOpenshiftClientRequestLogging(UDSTransactionTestCase):
 
         self.assertFalse(any("SECRET-VALUE" in line for line in logs.output))
 
+    def test_error_response_body_is_not_logged(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        response = mock.Mock(ok=False, status_code=422, content=b'{"spec": {"userData": "SECRET-VALUE"}}')
+        response.json.return_value = {"spec": {"userData": "SECRET-VALUE"}}
+        session = mock.MagicMock()
+        session.get.return_value = response
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertLogs("uds.services.OpenShift.openshift.client", level="DEBUG") as logs,
+            self.assertRaises(openshift_exceptions.OpenshiftRefusedError) as ctx,
+        ):
+            client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test")
+
+        self.assertFalse(any("SECRET-VALUE" in line for line in logs.output))
+        self.assertNotIn("SECRET-VALUE", str(ctx.exception))
+        self.assertIn("422", str(ctx.exception))
+
     def test_transport_error_keeps_host_port_and_path(self) -> None:
         client = openshift_client.OpenshiftClient(
             cluster_url="https://oauth-openshift.apps-crc.testing",
@@ -889,6 +915,592 @@ class TestOpenshiftClientRequestLogging(UDSTransactionTestCase):
             client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test")
 
         self.assertNotIn("SECRET-IN-RESPONSE", str(logger_mock.mock_calls))
+
+
+class _VmServer:
+    """
+    One VM behind do_request. A write whose resourceVersion is not the current one is refused with a conflict,
+    as the API does. Each entry of concurrent is the runStrategy another writer sets before one of our writes.
+    """
+
+    def __init__(
+        self,
+        uid: str | None,
+        strategy: str | None,
+        concurrent: list[str] | None = None,
+        replaced_by: str | None = None,
+        lost: str | None = None,
+    ) -> None:
+        self.uid = uid
+        self.strategy = strategy
+        self.version = 1
+        self.concurrent = list(concurrent or [])
+        self.replaced_by = replaced_by
+        self.lost = lost  # "before": the write never arrives; "after": it lands but its answer is lost
+        self.writes: list[dict[str, typing.Any]] = []
+
+    def do_request(self, method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        if method == "GET":
+            metadata: dict[str, typing.Any] = {"name": "vm-test", "resourceVersion": str(self.version)}
+            if self.uid is not None:
+                metadata["uid"] = self.uid
+            spec: dict[str, typing.Any] = {"template": {"spec": {}}}
+            if self.strategy is None:
+                spec["running"] = True
+            else:
+                spec["runStrategy"] = self.strategy
+            return {"metadata": metadata, "spec": spec}
+
+        data = kwargs["data"]
+        self.writes.append(data)
+        if self.lost == "before" and len(self.writes) == 1:
+            raise openshift_exceptions.OpenshiftError("connection lost before the write")
+        if self.concurrent:
+            self.strategy = self.concurrent.pop(0)
+            self.version += 1
+            if self.replaced_by is not None:
+                self.uid, self.replaced_by = self.replaced_by, None
+        if data["metadata"]["resourceVersion"] != str(self.version):
+            raise openshift_exceptions.OpenshiftConflictError("the VM has changed")
+        self.version += 1
+        self.strategy = data["spec"]["runStrategy"]
+        if self.lost == "after" and len(self.writes) == 1:
+            raise openshift_exceptions.OpenshiftError("connection lost after the write")
+        return {}
+
+
+def _halted_vm() -> dict[str, typing.Any]:
+    return {"metadata": {"name": "vm-test", "uid": "uid-test"}, "spec": {"runStrategy": "Halted"}}
+
+
+class TestOpenshiftClientPowerState(UDSTransactionTestCase):
+    """KubeVirt rejects a VM that sets both spec.running and spec.runStrategy."""
+
+    def _client(self) -> openshift_client.OpenshiftClient:
+        return openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+
+    def _spec_sent_by(
+        self, action: typing.Callable[[openshift_client.OpenshiftClient, str], bool]
+    ) -> dict[str, typing.Any]:
+        client = self._client()
+        sent: list[dict[str, typing.Any]] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if method == "GET":
+                return {
+                    "metadata": {"name": "vm-test", "uid": "uid-test", "resourceVersion": "7"},
+                    "spec": {"running": True, "template": {"spec": {}}},
+                }
+            sent.append(kwargs["data"])
+            return {}
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertTrue(action(client, "vm-test"))
+        self.assertEqual(sent[0]["metadata"]["resourceVersion"], "7")
+        return sent[0]["spec"]
+
+    def test_start_vm_refuses_a_vm_with_another_uid(self) -> None:
+        client = self._client()
+        sent: list[typing.Any] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if method == "GET":
+                return {"metadata": {"name": "vm-test", "uid": "uid-other"}, "spec": {"running": True}}
+            sent.append(kwargs["data"])
+            return {}
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test"))
+        self.assertEqual(sent, [])
+
+    def test_stop_vm_refuses_a_vm_with_another_uid(self) -> None:
+        client = self._client()
+        sent: list[typing.Any] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if method == "GET":
+                return {"metadata": {"name": "vm-test", "uid": "uid-other"}, "spec": {"running": True}}
+            sent.append(kwargs["data"])
+            return {}
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertFalse(client.stop_vm("vm-test", uid="uid-test"))
+        self.assertEqual(sent, [])
+
+    def test_start_vm_raises_when_the_write_gets_no_answer(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None, lost="before")
+        with (
+            mock.patch.object(client, "do_request", side_effect=server.do_request),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+        self.assertEqual(len(server.writes), 1)
+
+    def test_start_vm_without_the_retry_returns_false_when_the_write_gets_no_answer(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None, lost="before")
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test"))
+
+    def test_start_vm_returns_false_when_the_write_is_refused(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None)
+
+        def refused_write(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if method == "GET":
+                return server.do_request(method, path, *args, **kwargs)
+            raise openshift_exceptions.OpenshiftRefusedError("refused")
+
+        with mock.patch.object(client, "do_request", side_effect=refused_write):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True))
+
+    def test_start_vm_raises_when_the_read_gets_no_answer(self) -> None:
+        client = self._client()
+        timed_out = openshift_exceptions.OpenshiftError("Error during request (ReadTimeout)")
+        with (
+            mock.patch.object(client, "do_request", side_effect=timed_out),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+
+    def test_start_vm_returns_false_when_the_read_is_forbidden(self) -> None:
+        client = self._client()
+        forbidden = openshift_exceptions.OpenshiftPermissionError("forbidden")
+        with mock.patch.object(client, "do_request", side_effect=forbidden):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True))
+
+    def test_stop_vm_raises_when_the_read_gets_no_answer(self) -> None:
+        client = self._client()
+        timed_out = openshift_exceptions.OpenshiftError("Error during request (ReadTimeout)")
+        with (
+            mock.patch.object(client, "do_request", side_effect=timed_out),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.stop_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+
+    def test_start_vm_raises_when_the_read_answer_is_not_a_vm(self) -> None:
+        client = self._client()
+        with (
+            mock.patch.object(client, "do_request", return_value=None),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+
+    def test_start_vm_without_the_retry_returns_false_when_the_read_answer_is_not_a_vm(self) -> None:
+        client = self._client()
+        with mock.patch.object(client, "do_request", return_value=None):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test"))
+
+    def test_start_vm_does_not_read_back_a_refused_write(self) -> None:
+        client = self._client()
+        calls: list[str] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            calls.append(method)
+            if method == "GET":
+                if calls.count("GET") > 1:
+                    raise openshift_exceptions.OpenshiftError("Error during request (ReadTimeout)")
+                return {"metadata": {"name": "vm-test", "uid": "uid-test"}, "spec": {"runStrategy": "Halted"}}
+            raise openshift_exceptions.OpenshiftRefusedError("refused")
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True))
+        self.assertEqual(calls, ["GET", "PUT"])
+
+    def test_start_vm_raises_when_the_vm_keeps_conflicting(self) -> None:
+        client = self._client()
+        calls: list[str] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            calls.append(method)
+            if method == "GET":
+                return {"metadata": {"name": "vm-test", "uid": "uid-test"}, "spec": {"runStrategy": "Halted"}}
+            raise openshift_exceptions.OpenshiftConflictError("conflict")
+
+        with (
+            mock.patch.object(client, "do_request", side_effect=fake_do_request),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+        self.assertEqual(calls, ["GET", "PUT"] * openshift_consts.MAX_UPDATE_ATTEMPTS + ["GET"])
+
+    def test_start_vm_returns_false_when_the_write_is_unauthorized(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None)
+        calls: list[str] = []
+
+        def unauthorized_write(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            calls.append(method)
+            if method == "GET":
+                return server.do_request(method, path, *args, **kwargs)
+            raise openshift_exceptions.OpenshiftAuthError("Unauthorized")
+
+        with mock.patch.object(client, "do_request", side_effect=unauthorized_write):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True))
+        self.assertEqual(calls, ["GET", "PUT"])
+
+    def test_start_vm_raises_when_the_read_answer_uid_is_not_text(self) -> None:
+        client = self._client()
+        answer = {"metadata": {"name": "vm-test", "uid": 123}, "spec": {"runStrategy": "Halted"}}
+        with (
+            mock.patch.object(client, "do_request", return_value=answer),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+
+    def test_an_oauth_redirect_without_a_token_is_unavailable(self) -> None:
+        client = self._client()
+        session = mock.MagicMock()
+        session.get.return_value = mock.Mock(
+            status_code=302, headers={"Location": "https://oauth.crc.testing/callback#error=server_error"}
+        )
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            self.assertRaises(openshift_exceptions.OpenshiftOAuthUnavailableError),
+        ):
+            client.get_token()
+
+    def test_start_vm_returns_false_when_the_read_after_conflicts_is_refused(self) -> None:
+        client = self._client()
+        attempts = openshift_consts.MAX_UPDATE_ATTEMPTS
+        calls: list[str] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            calls.append(method)
+            if method == "GET":
+                if calls.count("GET") > attempts:
+                    raise openshift_exceptions.OpenshiftPermissionError("forbidden")
+                return {"metadata": {"name": "vm-test", "uid": "uid-test"}, "spec": {"runStrategy": "Halted"}}
+            raise openshift_exceptions.OpenshiftConflictError("conflict")
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True))
+        self.assertEqual(calls, ["GET", "PUT"] * attempts + ["GET"])
+
+    def test_start_vm_returns_false_when_another_vm_is_read_after_conflicts(self) -> None:
+        client = self._client()
+        attempts = openshift_consts.MAX_UPDATE_ATTEMPTS
+        calls: list[str] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            calls.append(method)
+            if method == "PUT":
+                raise openshift_exceptions.OpenshiftConflictError("conflict")
+            if calls.count("GET") > attempts:
+                return {"metadata": {"name": "vm-test", "uid": "uid-other"}, "spec": {"runStrategy": "Always"}}
+            return {"metadata": {"name": "vm-test", "uid": "uid-test"}, "spec": {"runStrategy": "Halted"}}
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True))
+        self.assertEqual(calls, ["GET", "PUT"] * attempts + ["GET"])
+
+    def test_a_read_after_conflicts_with_no_answer_is_retried_with_the_flag(self) -> None:
+        client = self._client()
+        attempts = openshift_consts.MAX_UPDATE_ATTEMPTS
+        calls: list[str] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            calls.append(method)
+            if method == "PUT":
+                raise openshift_exceptions.OpenshiftConflictError("conflict")
+            if calls.count("GET") > attempts:
+                raise openshift_exceptions.OpenshiftError("Error during request (ReadTimeout)")
+            return {"metadata": {"name": "vm-test", "uid": "uid-test"}, "spec": {"runStrategy": "Halted"}}
+
+        with (
+            mock.patch.object(client, "do_request", side_effect=fake_do_request),
+            self.assertLogs(openshift_client.logger, level="ERROR") as logs,
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+        self.assertIn("OpenshiftError", logs.output[-1])
+        self.assertEqual(calls, ["GET", "PUT"] * attempts + ["GET"])
+
+    def test_a_read_after_conflicts_that_is_refused_is_logged_and_not_started(self) -> None:
+        client = self._client()
+        attempts = openshift_consts.MAX_UPDATE_ATTEMPTS
+        reads: list[str] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if method == "PUT":
+                raise openshift_exceptions.OpenshiftConflictError("conflict")
+            reads.append(method)
+            if len(reads) > attempts:
+                raise openshift_exceptions.OpenshiftPermissionError("forbidden")
+            return {"metadata": {"name": "vm-test", "uid": "uid-test"}, "spec": {"runStrategy": "Halted"}}
+
+        with (
+            mock.patch.object(client, "do_request", side_effect=fake_do_request),
+            self.assertLogs(openshift_client.logger, level="ERROR") as logs,
+        ):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test"))
+        self.assertIn("OpenshiftPermissionError", logs.output[-1])
+
+    def test_a_read_that_fails_outside_requests_is_no_answer_for_a_fixed_start(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        session = mock.MagicMock()
+        session.get.side_effect = ValueError("Invalid redirect")
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+
+    def test_a_write_that_fails_outside_requests_is_no_answer_for_a_fixed_start(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        session = mock.MagicMock()
+        session.get.return_value = mock.Mock(ok=True, status_code=200, json=_halted_vm)
+        session.put.side_effect = ValueError("Invalid redirect")
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+
+    def test_a_failure_outside_requests_keeps_its_text_out_of_the_log(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        for failing_method in ("get", "put"):
+            with self.subTest(method=failing_method):
+                session = mock.MagicMock()
+                session.get.return_value = mock.Mock(ok=True, status_code=200, json=_halted_vm)
+                error = ValueError("Invalid redirect https://user:SECRET-VALUE@api.crc.testing:6443/x")
+                getattr(session, failing_method).side_effect = error
+                with (
+                    mock.patch(SECURE_SESSION, return_value=session),
+                    mock.patch.object(client, "get_token", return_value="token"),
+                    self.assertLogs(openshift_client.logger, level="DEBUG") as logs,
+                ):
+                    self.assertFalse(client.start_vm("vm-test", uid="uid-test"))
+                self.assertFalse(any("SECRET-VALUE" in line for line in logs.output))
+
+    def test_oauth_answers_that_are_no_token_are_unavailable(self) -> None:
+        client = self._client()
+        for status in (408, 409, 429, 500, 503):
+            with self.subTest(status=status):
+                session = mock.MagicMock()
+                session.get.return_value = mock.Mock(status_code=status, headers={})
+                with (
+                    mock.patch(SECURE_SESSION, return_value=session),
+                    self.assertRaises(openshift_exceptions.OpenshiftOAuthUnavailableError),
+                ):
+                    client.get_token()
+
+    def test_oauth_rejections_of_the_credentials_are_auth_errors(self) -> None:
+        client = self._client()
+        for status in (401, 403):
+            with self.subTest(status=status):
+                session = mock.MagicMock()
+                session.get.return_value = mock.Mock(status_code=status, headers={})
+                with (
+                    mock.patch(SECURE_SESSION, return_value=session),
+                    self.assertRaises(openshift_exceptions.OpenshiftAuthError) as ctx,
+                ):
+                    client.get_token()
+                self.assertNotIsInstance(ctx.exception, openshift_exceptions.OpenshiftOAuthUnavailableError)
+
+    def test_start_vm_raises_when_the_oauth_server_fails_transiently(self) -> None:
+        client = self._client()
+        unavailable = openshift_exceptions.OpenshiftOAuthUnavailableError(
+            "Unexpected status while fetching token"
+        )
+        with (
+            mock.patch.object(client, "do_request", side_effect=unavailable),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+
+    def test_start_vm_raises_when_the_read_answer_has_no_uid(self) -> None:
+        client = self._client()
+        answer = {"metadata": {"name": "vm-test"}, "spec": {"runStrategy": "Halted"}}
+        with (
+            mock.patch.object(client, "do_request", return_value=answer),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+        ):
+            client.start_vm("vm-test", retry_when_unanswered=True)
+
+    def test_timeouts_and_throttling_are_no_answer_for_a_fixed_start(self) -> None:
+        client = self._client()
+        for status in (408, 429):
+            with self.subTest(status=status):
+                session = mock.MagicMock()
+                session.get.return_value = mock.Mock(ok=False, status_code=status)
+                with (
+                    mock.patch(SECURE_SESSION, return_value=session),
+                    mock.patch.object(client, "get_token", return_value="token"),
+                    self.assertRaises(openshift_exceptions.OpenshiftConnectionError),
+                ):
+                    client.start_vm("vm-test", uid="uid-test", retry_when_unanswered=True)
+
+    def test_start_vm_drops_legacy_running_field(self) -> None:
+        spec = self._spec_sent_by(openshift_client.OpenshiftClient.start_vm)
+        self.assertNotIn("running", spec)
+        self.assertEqual(spec["runStrategy"], "Always")
+
+    def test_stop_vm_drops_legacy_running_field(self) -> None:
+        spec = self._spec_sent_by(openshift_client.OpenshiftClient.stop_vm)
+        self.assertNotIn("running", spec)
+        self.assertEqual(spec["runStrategy"], "Halted")
+
+    def test_start_vm_with_the_uid_sends_runstrategy_always(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None)
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertTrue(client.start_vm("vm-test", uid="uid-test"))
+        self.assertEqual(server.writes[0]["spec"]["runStrategy"], "Always")
+        self.assertEqual(server.writes[0]["metadata"]["uid"], "uid-test")
+
+    def test_stop_vm_with_the_uid_sends_runstrategy_halted(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy="Always")
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertTrue(client.stop_vm("vm-test", uid="uid-test"))
+        self.assertEqual(server.writes[0]["spec"]["runStrategy"], "Halted")
+        self.assertEqual(server.writes[0]["metadata"]["uid"], "uid-test")
+
+    def test_start_vm_writes_nothing_when_the_strategy_is_already_set(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy="Always")
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertTrue(client.start_vm("vm-test"))
+        self.assertEqual(server.writes, [])
+
+    def test_a_vm_without_uid_is_not_changed(self) -> None:
+        client = self._client()
+        server = _VmServer(uid=None, strategy=None)
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertFalse(client.start_vm("vm-test"))
+        self.assertEqual(server.writes, [])
+
+    def test_start_vm_is_sent_again_after_a_conflict(self) -> None:
+        # Another writer stops the VM between our read and our write
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None, concurrent=["Halted"])
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertTrue(client.start_vm("vm-test", uid="uid-test"))
+        self.assertEqual([write["metadata"]["resourceVersion"] for write in server.writes], ["1", "2"])
+        self.assertEqual({write["metadata"]["uid"] for write in server.writes}, {"uid-test"})
+        self.assertEqual(server.strategy, "Always")
+
+    def test_start_vm_accepts_a_conflict_when_another_writer_started_it(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None, concurrent=["Always"])
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertTrue(client.start_vm("vm-test", uid="uid-test"))
+        self.assertEqual(len(server.writes), 1)
+
+    def test_start_vm_gives_up_when_the_vm_keeps_changing(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None, concurrent=["Halted"] * 10)
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test"))
+        self.assertEqual(len(server.writes), openshift_consts.MAX_UPDATE_ATTEMPTS)
+
+    def test_a_retry_does_not_write_a_vm_that_replaced_the_one_read(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None, concurrent=["Halted"], replaced_by="uid-new")
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertFalse(client.start_vm("vm-test"))
+        self.assertEqual(len(server.writes), 1)
+
+    def test_a_replacement_already_started_is_not_written(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None, concurrent=["Always"], replaced_by="uid-new")
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertFalse(client.start_vm("vm-test"))
+        self.assertEqual(len(server.writes), 1)
+
+    def test_a_write_whose_answer_was_lost_counts_when_it_landed(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None, lost="after")
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertTrue(client.start_vm("vm-test", uid="uid-test"))
+        self.assertEqual(server.strategy, "Always")
+        self.assertEqual(len(server.writes), 1)
+
+    def test_a_write_whose_answer_was_lost_fails_when_it_did_not_land(self) -> None:
+        client = self._client()
+        server = _VmServer(uid="uid-test", strategy=None, lost="before")
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test"))
+        self.assertIsNone(server.strategy)
+        self.assertEqual(len(server.writes), 1)
+
+    def test_a_read_back_that_is_not_a_vm_counts_as_not_applied(self) -> None:
+        client = self._client()
+        vm = {
+            "metadata": {"name": "vm-test", "uid": "uid-test", "resourceVersion": "1"},
+            "spec": {"template": {"spec": {}}, "running": True},
+        }
+        lost_write = openshift_exceptions.OpenshiftError("connection lost during the write")
+        with mock.patch.object(client, "do_request", side_effect=[vm, lost_write, None]):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test"))
+
+    def test_an_unreadable_vm_after_a_conflict_is_not_started(self) -> None:
+        client = self._client()
+        vm = {
+            "metadata": {"name": "vm-test", "uid": "uid-test", "resourceVersion": "1"},
+            "spec": {"template": {"spec": {}}, "running": True},
+        }
+        conflict = openshift_exceptions.OpenshiftConflictError("the VM has changed")
+        with mock.patch.object(client, "do_request", side_effect=[vm, conflict, None]):
+            self.assertFalse(client.start_vm("vm-test", uid="uid-test"))
+
+    def test_a_last_conflict_that_already_set_the_strategy_counts_as_started(self) -> None:
+        client = self._client()
+        attempts = openshift_consts.MAX_UPDATE_ATTEMPTS
+        server = _VmServer(uid="uid-test", strategy=None, concurrent=["Halted"] * (attempts - 1) + ["Always"])
+        with mock.patch.object(client, "do_request", side_effect=server.do_request):
+            self.assertTrue(client.start_vm("vm-test", uid="uid-test"))
+        self.assertEqual(server.strategy, "Always")
+        self.assertEqual(len(server.writes), attempts)
+
+
+class TestOpenshiftClientConflictStatus(UDSTransactionTestCase):
+    def test_a_conflict_is_reported_as_a_conflict_error(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        session = mock.MagicMock()
+        session.put.return_value = mock.Mock(ok=False, status_code=409, content=b'{"message": "Conflict"}')
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertRaises(openshift_exceptions.OpenshiftConflictError),
+        ):
+            client.do_request("PUT", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test", data={})
 
 
 class TestOpenshiftUnknownStateLog(UDSTransactionTestCase):
