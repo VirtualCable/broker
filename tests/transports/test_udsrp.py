@@ -117,6 +117,14 @@ class UdsRPTransportTest(UDSTestCase):
 
         self.assertNotIn("enable_udp", create_for_tunnel.call_args.kwargs["extra"])
 
+    def test_direct_remote_port_is_configurable(self) -> None:
+        transport = self._transport()
+        transport.server_port.value = 15544
+
+        params = self._params(transport)
+
+        self.assertEqual(params["port"], 15544)
+
     def test_default_params_shape(self) -> None:
         data = self._params(self._transport())
 
@@ -420,7 +428,7 @@ class TUdsRPTransportTest(UDSTestCase):
             params = get_script.call_args.args[2]
             self.assertEqual(get_script.call_args.args[:2], ("linux", "tunnel"))
             self.assertEqual(get_script.call_args.kwargs, {"associated_ticket": TICKET})
-            self.assertEqual(create_for_tunnel.call_args.kwargs["port"], 14433)
+            self.assertEqual(create_for_tunnel.call_args.kwargs["port"], transport.server_port.as_int())
             self.assertEqual(create_for_tunnel.call_args.kwargs["extra"]["version"], 1)
             return params, create_for_tunnel
 
@@ -463,6 +471,15 @@ class TUdsRPTransportTest(UDSTestCase):
         )
         self.assertNotIn("password", params)
 
+    def test_tunnel_remote_port_is_configurable(self) -> None:
+        transport = self._transport()
+        transport.server_port.value = 15545
+
+        params, create_for_tunnel = self._script_params(transport)
+
+        self.assertEqual(params["port"], 15545)
+        self.assertEqual(create_for_tunnel.call_args.kwargs["port"], 15545)
+
     def test_tunnel_script_marks_ticket_for_ticket_auth(self) -> None:
         params, create_for_tunnel = self._script_params(self._transport())
 
@@ -496,3 +513,16 @@ class TUdsRPTransportTest(UDSTestCase):
         for osname in ("linux", "macosx", "windows"):
             path = os.path.join(module_dir, "scripts", osname, "tunnel.js")
             self.assertTrue(os.path.isfile(path), path)
+
+    def test_tunnel_scripts_leave_the_local_udp_port_unassigned(self) -> None:
+        module_dir = os.path.dirname(sys.modules[TUdsRPTransport.__module__].__file__ or "")
+        for osname in ("linux", "macosx", "windows"):
+            with self.subTest(osname=osname):
+                path = os.path.join(module_dir, "scripts", osname, "tunnel.js")
+                with open(path, encoding="utf-8") as script_file:
+                    script = script_file.read()
+                self.assertIn("use_udp: true", script)
+                self.assertNotIn("udp_port:", script)
+                self.assertNotIn("vmPort", script)
+                self.assertIn("data.port = tunnel.port", script)
+                self.assertIn("data.udp_port = tunnel.udp_port", script)
