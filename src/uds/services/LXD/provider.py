@@ -80,7 +80,7 @@ class LXDProvider(ServiceProvider):
         "LXD containers and virtual machines (single server, cluster or MicroCloud)",
     )
     icon_file = "provider.png"
-    group = types.services.ProviderGrouping.HYPERVISORS
+    type_group = types.services.ProviderGrouping.HYPERVISORS
 
     # The client key is a multi-line PEM, so it is a TextField (PasswordField is single line); listing
     # it here makes REST and MCP redact it
