@@ -193,6 +193,7 @@ class OpenshiftClient:
                 case "DELETE":
                     response = self.session.delete(
                         self.get_api_url(path, *parameters),
+                        json=data,
                         timeout=self._timeout,
                     )
                 case _:
@@ -625,17 +626,33 @@ class OpenshiftClient:
             if pvs_resp.get("items", []):
                 for pv in pvs_resp.get("items", []):
                     claim_ref = pv.get("spec", {}).get("claimRef", {})
+                    # Retain volumes keep their data on purpose, so only Delete-policy volumes are removed here
                     if (
                         claim_ref.get("name") == f"{vm_name}-disk"
                         and claim_ref.get("namespace") == self._namespace
                         and pv.get("status", {}).get("phase") == "Released"
+                        and pv.get("spec", {}).get("persistentVolumeReclaimPolicy") == "Delete"
                     ):
-                        pv_name = pv.get("metadata", {}).get("name")
-                        pv_path = f"/api/v1/persistentvolumes/{pv_name}"
+                        metadata = pv.get("metadata", {})
+                        pv_name = metadata.get("name")
+                        uid, version = metadata.get("uid"), metadata.get("resourceVersion")
+                        if not pv_name or not uid or not version:
+                            logger.warning(f"PV {pv_name} has no name, uid or resourceVersion, not deleting it")
+                            continue
+                        # Only the listed version is deleted: the API refuses it if the volume changed
+                        delete_options = {
+                            "apiVersion": "v1",
+                            "kind": "DeleteOptions",
+                            "preconditions": {"uid": uid, "resourceVersion": version},
+                        }
                         try:
-                            self.do_request("DELETE", pv_path)
+                            self.do_request(
+                                "DELETE", f"/api/v1/persistentvolumes/{pv_name}", data=delete_options
+                            )
                         except oshift_exceptions.OpenshiftNotFoundError:
                             logger.info(f"PV {pv_name} not found when deleting, treating as already deleted.")
+                        except oshift_exceptions.OpenshiftError as e:
+                            logger.warning(f"PV {pv_name} was not deleted: {e}")
         except Exception as e:
             logger.warning(f"Could not delete associated PV for VM {vm_name}: {e}")
 

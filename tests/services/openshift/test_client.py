@@ -501,6 +501,168 @@ class TestOpenshiftClientMigratableVolumes(UDSTransactionTestCase):
         )
 
 
+class TestOpenshiftClientDeleteVm(UDSTransactionTestCase):
+    """Deleting a VM removes only the PersistentVolumes whose reclaim policy is Delete."""
+
+    def _client(self) -> openshift_client.OpenshiftClient:
+        return openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+
+    @staticmethod
+    def _released_pv(name: str, reclaim_policy: str) -> dict[str, typing.Any]:
+        return {
+            "metadata": {"name": name, "uid": f"uid-{name}", "resourceVersion": "42"},
+            "spec": {
+                "persistentVolumeReclaimPolicy": reclaim_policy,
+                "claimRef": {"name": "vm-test-disk", "namespace": "default"},
+            },
+            "status": {"phase": "Released"},
+        }
+
+    def test_only_volumes_with_delete_policy_are_removed(self) -> None:
+        client = self._client()
+        pvs = {
+            "items": [
+                self._released_pv("pv-retain", "Retain"),
+                self._released_pv("pv-delete", "Delete"),
+            ]
+        }
+        deleted: list[str] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if method == "GET" and path == "/api/v1/persistentvolumes":
+                return pvs
+            if method == "DELETE" and path.startswith("/api/v1/persistentvolumes/"):
+                deleted.append(path.rsplit("/", 1)[-1])
+            return {}
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertTrue(client.delete_vm("vm-test"))
+
+        self.assertEqual(deleted, ["pv-delete"])
+
+    def test_volume_without_name_is_not_deleted(self) -> None:
+        client = self._client()
+        pv = self._released_pv("pv-delete", "Delete")
+        del pv["metadata"]["name"]
+        deleted: list[str] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if method == "GET" and path == "/api/v1/persistentvolumes":
+                return {"items": [pv]}
+            if method == "DELETE" and path.startswith("/api/v1/persistentvolumes/"):
+                deleted.append(path)
+            return {}
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertTrue(client.delete_vm("vm-test"))
+
+        self.assertEqual(deleted, [])
+
+    def test_refused_delete_over_http_is_skipped_and_the_others_are_deleted(self) -> None:
+        client = self._client()
+        pvs = {
+            "items": [
+                self._released_pv("pv-changed", "Delete"),
+                self._released_pv("pv-other", "Delete"),
+            ]
+        }
+        listed = mock.Mock(ok=True, status_code=200, content=b"{}")
+        listed.json.return_value = pvs
+        done = mock.Mock(ok=True, status_code=200, content=b"{}")
+        done.json.return_value = {}
+        refused = mock.Mock(ok=False, status_code=409, content=b'{"message": "Precondition failed"}')
+        session = mock.MagicMock()
+        session.get.return_value = listed
+        session.delete.side_effect = lambda url, **kwargs: refused if url.endswith("pv-changed") else done
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+        ):
+            self.assertTrue(client.delete_vm("vm-test"))
+
+        sent = {
+            call.args[0].rsplit("/", 1)[-1]: call.kwargs.get("json")
+            for call in session.delete.call_args_list
+            if "/persistentvolumes/" in call.args[0]
+        }
+        self.assertIn("pv-other", sent)
+        self.assertEqual(
+            sent["pv-changed"]["preconditions"], {"uid": "uid-pv-changed", "resourceVersion": "42"}
+        )
+
+    def test_delete_is_sent_with_the_uid_and_version_that_were_listed(self) -> None:
+        client = self._client()
+        bodies: dict[str, typing.Any] = {}
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if method == "GET" and path == "/api/v1/persistentvolumes":
+                return {"items": [self._released_pv("pv-delete", "Delete")]}
+            if method == "DELETE" and path.startswith("/api/v1/persistentvolumes/"):
+                bodies[path] = kwargs.get("data")
+            return {}
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertTrue(client.delete_vm("vm-test"))
+
+        self.assertEqual(
+            bodies["/api/v1/persistentvolumes/pv-delete"],
+            {
+                "apiVersion": "v1",
+                "kind": "DeleteOptions",
+                "preconditions": {"uid": "uid-pv-delete", "resourceVersion": "42"},
+            },
+        )
+
+    def test_volume_without_version_is_not_deleted(self) -> None:
+        client = self._client()
+        pv = self._released_pv("pv-delete", "Delete")
+        del pv["metadata"]["resourceVersion"]
+        deleted: list[str] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if method == "GET" and path == "/api/v1/persistentvolumes":
+                return {"items": [pv]}
+            if method == "DELETE" and path.startswith("/api/v1/persistentvolumes/"):
+                deleted.append(path)
+            return {}
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertTrue(client.delete_vm("vm-test"))
+
+        self.assertEqual(deleted, [])
+
+    def test_refused_delete_is_skipped_and_the_others_are_processed(self) -> None:
+        client = self._client()
+        pvs = {
+            "items": [
+                self._released_pv("pv-changed", "Delete"),
+                self._released_pv("pv-other", "Delete"),
+            ]
+        }
+        deleted: list[str] = []
+
+        def fake_do_request(method: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if method == "GET" and path == "/api/v1/persistentvolumes":
+                return pvs
+            if method == "DELETE" and path.startswith("/api/v1/persistentvolumes/"):
+                if path.endswith("pv-changed"):
+                    raise openshift_exceptions.OpenshiftError("Precondition failed: UID in precondition")
+                deleted.append(path.rsplit("/", 1)[-1])
+            return {}
+
+        with mock.patch.object(client, "do_request", side_effect=fake_do_request):
+            self.assertTrue(client.delete_vm("vm-test"))
+
+        self.assertEqual(deleted, ["pv-other"])
+
+
 class TestOpenshiftClientRequestLogging(UDSTransactionTestCase):
     """Request bodies can carry cloud-init secrets, so they must not reach the logs."""
 
