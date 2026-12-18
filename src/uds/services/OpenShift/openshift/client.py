@@ -88,6 +88,23 @@ def _has_run_strategy(vm_obj: dict[str, typing.Any], uid: str | None, run_strate
     return same_vm and vm_obj["spec"].get("runStrategy") == run_strategy
 
 
+def _controlled_by(instance: dict[str, typing.Any], vm_name: str, uid: str) -> bool:
+    """
+    KubeVirt sets the VM as the controller of the instances it starts.
+    """
+    if not vm_name or not uid:
+        return False
+    references: list[dict[str, typing.Any]] = instance.get("metadata", {}).get("ownerReferences", [])
+    return any(
+        ref.get("controller") is True
+        and ref.get("apiVersion", "").partition("/")[0] == "kubevirt.io"
+        and ref.get("kind") == "VirtualMachine"
+        and ref.get("name") == vm_name
+        and ref.get("uid") == uid
+        for ref in references
+    )
+
+
 class OpenshiftClient:
     _cluster_url: str
     _api_url: str
@@ -350,23 +367,24 @@ class OpenshiftClient:
         # logger.debug(f"VM info for '{vm_name}': {response}")
         return types.VM.from_dict(response)
 
-    def get_vm_interfaces(self, vm_name: str) -> list[types.Interface]:
+    def get_vm_interfaces(self, vm_name: str, uid: str | None = None) -> list[types.Interface]:
         """
         Get the interfaces of a VM by name.
+        With uid, the instance must be controlled by the VM with that UID: names can be reused by new VMs.
         Returns a list of Interface objects.
         """
         try:
-            interfaces = (
-                self.do_request(
-                    "GET",
-                    f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachineinstances/{vm_name}",
-                )
-                .get("status", {})
-                .get("interfaces", [])
+            instance = self.do_request(
+                "GET",
+                f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachineinstances/{vm_name}",
             )
         except exceptions.OpenshiftNotFoundError:
             return []  # If the VMInstance is not found, return an empty list
 
+        if uid is not None and not _controlled_by(instance, vm_name, uid):
+            raise exceptions.OpenshiftNotFoundError(f"The instance of VM {vm_name} is not from {uid}")
+
+        interfaces = instance.get("status", {}).get("interfaces", [])
         return [types.Interface.from_dict(iface) for iface in interfaces]
 
     def get_vm_pvc_or_dv_name(self, vm_name: str) -> tuple[str, str]:

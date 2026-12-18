@@ -177,6 +177,21 @@ class State(enum.StrEnum):
         """
         return self not in (State.NOT_USABLE, State.UNKNOWN)
 
+    def is_selectable(self) -> bool:
+        """
+        Check if a fixed pool can assign a VM in this state: one that runs, is off, or is moving to one of those.
+        Error, paused, provisioning and terminating states are left out: a start would wait for them, and some of
+        them never end by themselves.
+        """
+        return self in {
+            State.STOPPED,
+            State.SUSPENDED,
+            State.RUNNING,
+            State.STARTING,
+            State.STOPPING,
+            State.MIGRATING,
+        }
+
     @staticmethod
     def from_string(state: str) -> "State":
         """
@@ -294,6 +309,9 @@ class VM:
 
     def is_usable(self) -> bool:
         return self.status.is_usable()
+
+    def is_selectable(self) -> bool:
+        return self.status.is_selectable()
 
     def is_running(self) -> bool:
         return self.status.is_running()

@@ -1503,6 +1503,90 @@ class TestOpenshiftClientConflictStatus(UDSTransactionTestCase):
             client.do_request("PUT", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test", data={})
 
 
+class TestOpenshiftClientInstanceOwner(UDSTransactionTestCase):
+    """KubeVirt makes the VM the controller of its instance, so a deleted VM's name can not be trusted alone."""
+
+    def _client(self) -> openshift_client.OpenshiftClient:
+        return openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+
+    def _instance(self, owner_uid: str, controller: bool = True) -> dict[str, typing.Any]:
+        return {
+            "metadata": {
+                "ownerReferences": [
+                    {
+                        "apiVersion": "kubevirt.io/v1",
+                        "kind": "VirtualMachine",
+                        "name": "vm-test",
+                        "uid": owner_uid,
+                        "controller": controller,
+                    }
+                ]
+            },
+            "status": {
+                "interfaces": [{"interfaceName": "eth0", "mac": "00:11:22:33:44:55", "ipAddress": "10.0.0.5"}]
+            },
+        }
+
+    def _interfaces_of(
+        self, instance: dict[str, typing.Any], uid: str | None
+    ) -> list[openshift_types.Interface]:
+        client = self._client()
+        with mock.patch.object(client, "do_request", return_value=instance):
+            return client.get_vm_interfaces("vm-test", uid=uid)
+
+    def test_the_instance_of_the_vm_gives_its_interfaces(self) -> None:
+        interfaces = self._interfaces_of(self._instance("uid-test"), "uid-test")
+        self.assertEqual([interface.ip_address for interface in interfaces], ["10.0.0.5"])
+
+    def test_the_instance_of_another_vm_is_refused(self) -> None:
+        other_kind = self._instance("uid-test")
+        other_kind["metadata"]["ownerReferences"][0]["kind"] = "VirtualMachineInstanceReplicaSet"
+        other_name = self._instance("uid-test")
+        other_name["metadata"]["ownerReferences"][0]["name"] = "vm-other"
+        other_group = self._instance("uid-test")
+        other_group["metadata"]["ownerReferences"][0]["apiVersion"] = "example.com/v1"
+        instances = {
+            "owned by another VM": self._instance("uid-other"),
+            "owned by a VM with another name": other_name,
+            "owned through another API group": other_group,
+            "owned by another kind": other_kind,
+            "not controlled by the VM": self._instance("uid-test", controller=False),
+            "without owner references": {"metadata": {}, "status": self._instance("uid-test")["status"]},
+        }
+        for description, instance in instances.items():
+            with (
+                self.subTest(description),
+                self.assertRaises(openshift_exceptions.OpenshiftNotFoundError),
+            ):
+                self._interfaces_of(instance, "uid-test")
+
+    def test_an_empty_uid_is_never_matched(self) -> None:
+        with self.assertRaises(openshift_exceptions.OpenshiftNotFoundError):
+            self._interfaces_of(self._instance(""), "")
+
+    def test_an_empty_vm_name_is_never_matched(self) -> None:
+        instance = self._instance("uid-test")
+        instance["metadata"]["ownerReferences"][0]["name"] = ""
+        client = self._client()
+        with (
+            mock.patch.object(client, "do_request", return_value=instance),
+            self.assertRaises(openshift_exceptions.OpenshiftNotFoundError),
+        ):
+            client.get_vm_interfaces("", uid="uid-test")
+
+    def test_without_uid_the_owner_is_not_checked(self) -> None:
+        client = self._client()
+        with mock.patch.object(client, "do_request", return_value=self._instance("uid-other")):
+            interfaces = client.get_vm_interfaces("vm-test")
+        self.assertEqual([interface.ip_address for interface in interfaces], ["10.0.0.5"])
+
+
 class TestOpenshiftUnknownStateLog(UDSTransactionTestCase):
     """The log names an unknown VM state only when it is a plain word."""
 
