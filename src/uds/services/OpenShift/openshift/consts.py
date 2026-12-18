@@ -26,6 +26,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."""
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 # DEFAULT_PORT = 8006
@@ -34,6 +35,7 @@ import datetime
 import typing
 
 from uds.core import consts
+
 
 # OAuth tokens issued by Openshift last much longer (24h by default), but we prefer to
 # renew ours often enough to not have to care about the cluster's configured lifetime
