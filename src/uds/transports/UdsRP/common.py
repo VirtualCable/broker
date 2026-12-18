@@ -139,7 +139,7 @@ class TicketPayloadData:
 
     channels: TicketChannelPolicy
     version: int = PAYLOAD_VERSION
-    ticket_auth: bool = True
+    ticket_auth: bool = False
     credentials: TicketCredentials | None = None
     display: TicketDisplayPolicy | None = None
     video: TicketVideoPolicy | None = None
@@ -324,6 +324,20 @@ class BaseUdsRPTransport(transports.Transport):
         tooltip=_("How the session window opens on the client"),
         tab=types.ui.Tab.DISPLAY,
     )
+    authentication = ui.gui.ChoiceField(
+        label=_("Authentication"),
+        order=92,
+        default="standard",
+        choices=[
+            ui.gui.choice_item("standard", _("Standard (actor token)")),
+            ui.gui.choice_item("unmanaged", _("Unmanaged (ticket only)")),
+        ],
+        tooltip=_(
+            "Standard requires the agent's actor token. Unmanaged relies solely on the connection ticket "
+            "and is intended only for machines without an actor identity."
+        ),
+        tab=types.ui.Tab.ADVANCED,
+    )
     server_port = ui.gui.NumericField(
         label=_("URP Port"),
         order=93,
@@ -476,6 +490,7 @@ class BaseUdsRPTransport(transports.Transport):
             video = TicketVideoPolicy(preset=preset)
 
         return TicketPayloadData(
+            ticket_auth=self.authentication.value == "unmanaged",
             credentials=credentials,
             display=display,
             video=video,

@@ -93,6 +93,7 @@ class TUdsRPTransport(BaseUdsRPTransport):
     window_mode = BaseUdsRPTransport.window_mode
     session_fps = BaseUdsRPTransport.session_fps
 
+    authentication = BaseUdsRPTransport.authentication
     server_port = BaseUdsRPTransport.server_port
     preferred_codec = BaseUdsRPTransport.preferred_codec
     console_policy = BaseUdsRPTransport.console_policy

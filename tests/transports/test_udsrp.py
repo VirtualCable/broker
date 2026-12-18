@@ -101,13 +101,23 @@ class UdsRPTransportTest(UDSTestCase):
 
     # --- Client params -------------------------------------------------
 
-    def test_ticket_payload_enables_ticket_auth(self) -> None:
-        payload = self._payload(self._transport())
+    def test_default_ticket_payload_uses_actor_token_auth(self) -> None:
+        transport = self._transport()
 
-        self.assertTrue(payload["ticket_auth"])
+        self.assertEqual(transport.authentication.value, "standard")
+        self.assertFalse(self._payload(transport)["ticket_auth"])
 
-    def test_direct_script_marks_ticket_for_ticket_auth(self) -> None:
-        params, create_for_tunnel = self._script_params(self._transport())
+    def test_unmanaged_ticket_payload_enables_ticket_auth(self) -> None:
+        transport = self._transport()
+        transport.authentication.value = "unmanaged"
+
+        self.assertTrue(self._payload(transport)["ticket_auth"])
+
+    def test_direct_script_marks_unmanaged_ticket_for_ticket_auth(self) -> None:
+        transport = self._transport()
+        transport.authentication.value = "unmanaged"
+
+        params, create_for_tunnel = self._script_params(transport)
 
         self.assertTrue(create_for_tunnel.call_args.kwargs["extra"]["ticket_auth"])
         self.assertNotIn("token", params)
@@ -480,8 +490,17 @@ class TUdsRPTransportTest(UDSTestCase):
         self.assertEqual(params["port"], 15545)
         self.assertEqual(create_for_tunnel.call_args.kwargs["port"], 15545)
 
-    def test_tunnel_script_marks_ticket_for_ticket_auth(self) -> None:
+    def test_tunnel_script_uses_actor_token_auth_by_default(self) -> None:
         params, create_for_tunnel = self._script_params(self._transport())
+
+        self.assertFalse(create_for_tunnel.call_args.kwargs["extra"]["ticket_auth"])
+        self.assertNotIn("token", params)
+
+    def test_tunnel_script_marks_unmanaged_ticket_for_ticket_auth(self) -> None:
+        transport = self._transport()
+        transport.authentication.value = "unmanaged"
+
+        params, create_for_tunnel = self._script_params(transport)
 
         self.assertTrue(create_for_tunnel.call_args.kwargs["extra"]["ticket_auth"])
         self.assertNotIn("token", params)
