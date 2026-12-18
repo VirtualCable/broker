@@ -664,6 +664,61 @@ class TestOpenshiftClientDeleteVm(UDSTransactionTestCase):
         self.assertEqual(deleted, ["pv-other"])
 
 
+class TestOpenshiftClientListing(UDSTransactionTestCase):
+    """A listing without the items list is an error: it does not say that the VMs are gone."""
+
+    def test_a_listing_without_items_is_an_error_not_an_empty_list(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        with (
+            mock.patch.object(client, "do_request", return_value={}),
+            self.assertRaises(openshift_exceptions.OpenshiftError),
+        ):
+            client.list_vms()
+        with mock.patch.object(client, "do_request", return_value={"items": []}):
+            self.assertEqual(client.list_vms(), [])
+
+    @staticmethod
+    def _client() -> openshift_client.OpenshiftClient:
+        return openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+
+    def test_a_malformed_vm_in_the_listing_is_an_error_not_a_vm(self) -> None:
+        """
+        A VM without a name or with a UID that is not text cannot be matched to a machine: the listing fails.
+        """
+        client = self._client()
+        for item in (
+            {"metadata": {"uid": "uid-1"}},
+            {"metadata": {"name": "vm-1", "uid": 1}},
+            {"metadata": {"name": "vm-1", "uid": ""}},
+            "vm-1",
+        ):
+            with (
+                mock.patch.object(client, "do_request", return_value={"items": [item]}),
+                self.assertRaises(openshift_exceptions.OpenshiftError),
+            ):
+                client.list_vms()
+
+    def test_a_vm_answer_that_is_not_an_object_is_an_error(self) -> None:
+        client = self._client()
+        with (
+            mock.patch.object(client, "do_request", return_value=None),
+            self.assertRaises(openshift_exceptions.OpenshiftError),
+        ):
+            client.get_vm_info("vm-1")
+
+
 class TestOpenshiftClientRequestLogging(UDSTransactionTestCase):
     """Request bodies can carry cloud-init secrets, so they must not reach the logs."""
 
@@ -1644,3 +1699,19 @@ class TestOpenshiftVmFromDict(UDSTransactionTestCase):
                     }
                 )
                 self.assertEqual(vm.volume_template, openshift_types.VolumeTemplate.none())
+
+    def test_run_strategy_and_instance_are_read(self) -> None:
+        halted = openshift_types.VM.from_dict(
+            {
+                "metadata": {"name": "vm-test", "uid": "uid-test"},
+                "spec": {"runStrategy": "Halted"},
+                "instance": {},
+            }
+        )
+        self.assertEqual(halted.run_strategy, "Halted")
+        self.assertTrue(halted.has_instance)
+        without = openshift_types.VM.from_dict(
+            {"metadata": {"name": "vm-test", "uid": "uid-test"}, "spec": {"running": False}}
+        )
+        self.assertEqual(without.run_strategy, "")
+        self.assertFalse(without.has_instance)

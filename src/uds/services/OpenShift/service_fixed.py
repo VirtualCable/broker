@@ -208,13 +208,54 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
         """
         In fact, we do not support snaphots, but will use this to stop machine after logout if requested
         """
-        if self.on_logout.value == "stop":
-            name = userservice_instance._name
-            vmi_info = self.api.get_vm_info(name)
-            if vmi_info and vmi_info.is_running():
-                userservice_instance._queue.insert(0, types.services.Operation.NOP)
-                userservice_instance._queue.insert(1, types.services.Operation.SHUTDOWN)
-                self.do_log(types.log.LogLevel.INFO, f"Stopping machine {name} after logout")
+        if self.on_logout.value != "stop":
+            return
+
+        def queue_stop() -> None:
+            queue = userservice_instance._queue
+            # A removal still ahead: the stop replaces the recovery step, so it is not run again after it
+            if (
+                types.services.Operation.DELETE in queue
+                and queue[0] == types.services.Operation.SNAPSHOT_RECOVER
+            ):
+                queue[0] = types.services.Operation.NOP
+                queue.insert(1, types.services.Operation.SHUTDOWN)
+                return
+            # A queue saved before this version: the VM was already released, so the recovery step stays
+            # in the queue and the stop checker leaves the VM alone
+            queue.insert(0, types.services.Operation.NOP)
+            queue.insert(1, types.services.Operation.SHUTDOWN)
+
+        try:
+            vm = self._vm_info(userservice_instance._vmid)
+        except oshift_exceptions.OpenshiftNotFoundError:
+            return  # Gone, or its name now belongs to another VM: nothing to stop
+        except oshift_exceptions.OpenshiftError as e:
+            if userservice_instance._queue[:1] != [types.services.Operation.SNAPSHOT_RECOVER]:
+                raise  # From error(): the queued stop would never run, so the VM must stay out of the pool
+            # The VM may still run: queue the stop and let the stop checker read it and decide
+            logger.warning("Could not read VM %s before releasing it (%s)", userservice_instance._name, e)
+            queue_stop()
+            return
+        if not vm.status.is_off():
+            queue_stop()
+            self.do_log(types.log.LogLevel.INFO, f"Stopping machine {vm.name} after logout")
+
+    @typing.override
+    def is_ready(self, vmid: str) -> bool:
+        """
+        A machine is ready when it exists and runs. A stopped one is not ready, so the assignation starts it.
+        An API that gives no answer is not a ready machine either: the start that follows waits for the API.
+        """
+        try:
+            vm = self._vm_info(vmid)
+            # Running with runStrategy Halted is shutting down, not ready
+            return vm.is_running() and vm.run_strategy != "Halted"
+        except oshift_exceptions.OpenshiftError as e:
+            if not oshift_exceptions.is_transient(e):
+                raise
+            logger.warning("Could not check machine %s (%s), it is not ready yet", vmid, e)
+            return False
 
     # Utility
     def sanitized_name(self, name: str) -> str:
@@ -323,7 +364,9 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
         """
         try:
             with self._assigned_access() as assigned:
-                assigned.remove(vmid)
+                # An error cleanup after a logout can release the machine again: that is not an error
+                if vmid in assigned:
+                    assigned.remove(vmid)
             return types.states.TaskState.FINISHED
         except oshift_exceptions.OpenshiftNotFoundError:
             logger.info(f"VM {vmid} not found when trying to remove and free, considering as deleted.")

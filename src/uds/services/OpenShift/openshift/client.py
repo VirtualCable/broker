@@ -356,6 +356,8 @@ class OpenshiftClient:
         response: dict[str, typing.Any] = self.do_request(
             "GET", f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachines/{vm_name}"
         )
+        if not isinstance(response, dict):
+            raise exceptions.OpenshiftError(f"The API answered VM {vm_name} without an object")
 
         try:
             response["instance"] = self.do_request(
@@ -912,8 +914,10 @@ class OpenshiftClient:
         Fetch all VMs from KubeVirt API in the current namespace as VMDefinition objects using do_request.
         """
         response = self.do_request("GET", f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachines")
-        vms = response.get("items", [])
-        return [types.VM.from_dict(vm) for vm in vms]
+        items = response.get("items") if isinstance(response, dict) else None
+        if not isinstance(items, list):
+            raise exceptions.OpenshiftError("The API answered the VM list without items")
+        return [types.VM.from_dict(vm) for vm in items]
 
     # Listings for the machine options of the service. Cluster-scoped reads need permissions a
     # namespaced user may not have (403) and multus may not be installed (404): then the list is

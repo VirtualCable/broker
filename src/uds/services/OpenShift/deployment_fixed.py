@@ -27,15 +27,20 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
+Author: Janier Rodríguez, jrodriguez at virtualcable dot es
 """
 
 import logging
 import typing
 
+from uds.core import exceptions
 from uds.core import types
 from uds.core.services.generics.fixed.userservice import FixedUserService
 from uds.core.util import autoserializable
 
+from .openshift import consts as opensh_consts
+from .openshift import exceptions as opensh_exceptions
 from .openshift import types as opensh_types
 
 # Not imported at runtime, just for type checking
@@ -56,62 +61,236 @@ class OpenshiftUserServiceFixed(FixedUserService, autoserializable.AutoSerializa
         """
         return typing.cast("service_fixed.OpenshiftServiceFixed", super().service())
 
+    def _vm(self) -> opensh_types.VM:
+        """
+        The VM of this assignment. Its name can be taken by another VM after a deletion, so the UID decides.
+        """
+        if not self._name or not self._vmid:
+            raise opensh_exceptions.OpenshiftNotFoundError("No VM assigned")
+        try:
+            vm = self.service().api.get_vm_info(self._name)
+        except opensh_exceptions.OpenshiftError:
+            raise
+        except Exception as e:
+            raise opensh_exceptions.OpenshiftUnreadableError(f"Error reading VM ({type(e).__name__})") from None
+        if not vm.uid:
+            raise opensh_exceptions.OpenshiftError(f"The API answered VM {self._name} without UID")
+        if vm.uid != self._vmid:
+            raise opensh_exceptions.OpenshiftNotFoundError(f"VM {self._name} is not {self._vmid} any more")
+        return vm
+
+    def _start_if_off(self, vm: opensh_types.VM) -> bool:
+        """
+        Starts the VM if it is off. Returns False when the start was sent and not confirmed.
+        """
+        # A VM that is still stopping is left alone: op_start_checker starts it once it is off.
+        # A refused start is not an error: the checker reads the state and starts the VM again while it is off.
+        if not vm.status.is_off():
+            return True
+        # An API that gives no answer raises, and the executor retries it: only a refusal returns False
+        if self.service().api.start_vm(self._name, uid=self._vmid, retry_when_unanswered=True):
+            return True
+        logger.warning("Start of VM %s not confirmed, the start checker will read its state", self._name)
+        return False
+
+    def _record_refused_start(self) -> int:
+        with self.storage.as_dict() as data:
+            refused = data.get("refused_starts", 0) + 1
+            data["refused_starts"] = refused
+        return refused
+
+    def _clear_refused_starts(self) -> None:
+        with self.storage.as_dict() as data:
+            data.delete("refused_starts")
+
     @typing.override
     def op_start(self) -> None:
         """
-        Start a VM by name.
+        Start the VM of this assignment, if it is off. A start the API gives no answer to, or that fails on a
+        transient error, is left to the start checker. A failure that does not clear fails the start.
         """
-        vm = self.service().provider().api.get_vm_info(self._name)
-
-        if vm and vm.status.is_off():
-            self.service().provider().api.start_vm(self._name)
+        self._clear_refused_starts()
+        try:
+            self._start_if_off(self._vm())
+        except exceptions.services.generics.RetryableError:
+            logger.warning("Start of VM %s not confirmed, the start checker will try again", self._name)
+        except opensh_exceptions.OpenshiftError as e:
+            if not opensh_exceptions.is_transient(e):
+                raise
+            logger.warning(
+                "Could not read VM %s to start it (%s), the start checker will try again", self._name, e
+            )
 
     @typing.override
     def op_stop(self) -> None:
         """
-        Stop a VM by name.
+        Stop the VM of this assignment, if it is running. Whatever the API answers, the stop checker reads the
+        state and decides: an executor that raises would fail the removal.
         """
-        vm = self.service().provider().api.get_vm_info(self._name)
+        if self._is_stop_left_after_release():
+            self._forget_released_vm()
+            return
+        self._clear_stop_checks()
+        try:
+            self._stop_if_running()
+        except opensh_exceptions.OpenshiftError as e:
+            logger.warning("Could not stop VM %s (%s), the stop checker will read its state", self._name, e)
 
-        # If vm is not running, do nothing
-        if vm and vm.status.is_off():
+    def _stop_if_running(self) -> None:
+        vm = self._vm()
+        if vm.status.is_off():
             logger.debug("Machine %s is already stopped", self._name)
             return
 
-        # If vm is running, stop it
+        # If vm is running, stop it. A refused stop is not an error: the stop checker reads the state
         logger.debug("Machine %s is running, stopping it", self._name)
-        self.service().api.stop_vm(self._name)
+        if not self.service().api.stop_vm(self._name, uid=self._vmid):
+            logger.warning("Stop of VM %s not confirmed, the stop checker will read its state", self._name)
 
     # Check methods
-    def _check_status(self, *status: opensh_types.State) -> types.states.TaskState:
+    def _check_status(
+        self,
+        vm: opensh_types.VM,
+        *target: opensh_types.State,
+        failures: frozenset[opensh_types.State] = frozenset(),
+    ) -> types.states.TaskState:
         """
         Checks the status of the vm and returns the appropriate TaskState.
         """
-        vm = self.service().provider().api.get_vm_info(self._name)
-
-        if vm and vm.status in status:
+        if vm.status in target:
             return types.states.TaskState.FINISHED
-        elif vm and vm.status.is_error():
+        if vm.status.is_error() or vm.status in failures:
             return self.error(f"VM {self._name} is in error state: {vm.status}")
 
         return types.states.TaskState.RUNNING
 
-    # Check methods
     @typing.override
     def op_start_checker(self) -> types.states.TaskState:
         """
-        Checks if machine has started
+        Checks if machine has started. A start refused for too many checks in a row fails the assignment.
         """
-        return self._check_status(
-            opensh_types.State.RUNNING,
-        )
+        try:
+            return self._check_start()
+        except exceptions.services.generics.RetryableError:
+            # An answer the API never gave is not a refusal, so it breaks the run of refusals
+            self._clear_refused_starts()
+            raise
+        except opensh_exceptions.OpenshiftError as e:
+            if not opensh_exceptions.is_transient(e):
+                raise
+            # A failure that clears by itself is not a refusal either, and breaks the run the same way
+            self._clear_refused_starts()
+            return types.states.TaskState.RUNNING
+
+    def _check_start(self) -> types.states.TaskState:
+        vm = self._vm()
+        # A VM already set to Always is starting, even while its status lags: nothing is sent to it
+        if vm.run_strategy == "Always" or self._start_if_off(vm):
+            self._clear_refused_starts()
+        elif self._record_refused_start() >= opensh_consts.MAX_REFUSED_STARTS:
+            # The refused start may have landed while its answer was lost. The status lags the runStrategy,
+            # so a VM still shown as stopped with runStrategy Always is starting, not refusing
+            vm = self._vm()
+            if vm.status.is_off() and vm.run_strategy != "Always":
+                return self.error(
+                    f"VM {self._name} refused to start {opensh_consts.MAX_REFUSED_STARTS} times in a row"
+                )
+            # Starting, running or still stopping is no refusal: the run starts again
+            self._clear_refused_starts()
+        # Running with runStrategy Halted is still stopping, not started, also when read again after a refusal
+        if vm.run_strategy == "Halted" and vm.status == opensh_types.State.RUNNING:
+            return types.states.TaskState.RUNNING
+        return self._check_status(vm, opensh_types.State.RUNNING, failures=opensh_consts.START_FAILURE_STATES)
 
     @typing.override
     def op_stop_checker(self) -> types.states.TaskState:
         """
         Checks if machine has stoped
         """
-        return self._check_status(
-            opensh_types.State.STOPPED,
-            opensh_types.State.SUSPENDED,
-        )
+        if self._is_stop_left_after_release():
+            self._forget_released_vm()
+            return types.states.TaskState.FINISHED
+        if self._is_held_for_removal():
+            return self._check_stop_before_release()
+        return self._check_stop(self._vm())
+
+    def _check_stop(self, vm: opensh_types.VM) -> types.states.TaskState:
+        # KubeVirt reports a DataVolume error before Stopped, even for a halted VM without instance
+        halted = vm.run_strategy == "Halted" and not vm.has_instance
+        if vm.status == opensh_types.State.DATA_VOLUME_ERROR and halted:
+            return types.states.TaskState.FINISHED
+        return self._check_status(vm, opensh_types.State.STOPPED, opensh_types.State.SUSPENDED)
+
+    @typing.override
+    def op_delete(self) -> None:
+        super().op_delete()
+        # Released: the VM is no longer this assignment's, so a repeated removal must not stop it again
+        self._vmid = ""
+
+    def _check_stop_before_release(self) -> types.states.TaskState:
+        """
+        The stop before the release never fails the removal: a VM that does not stop within its checks, that is in
+        error, that keeps refusing the stop, or that cannot be read for good is released as it is.
+        """
+        if self._record_stop_check() >= self.max_state_checks:
+            logger.warning("VM %s did not stop in time, releasing it", self._name)
+            return types.states.TaskState.FINISHED
+        try:
+            vm = self._vm()
+            if vm.status.is_error():
+                logger.warning("VM %s is in error state %s, releasing it", self._name, vm.status)
+                return types.states.TaskState.FINISHED
+            # Still this assignment's VM, so a stop that is not answered is safe to send again. With the flag an
+            # unanswered stop raises, so False is a refusal, and a VM refused for too long is released anyway
+            if vm.run_strategy != "Halted" and not vm.status.is_off():
+                if self.service().api.stop_vm(self._name, uid=self._vmid, retry_when_unanswered=True):
+                    self._clear_refused_stops()
+                elif self._record_refused_stop() >= opensh_consts.MAX_REFUSED_STOPS:
+                    logger.warning("VM %s keeps refusing the stop, releasing it", self._name)
+                    return types.states.TaskState.FINISHED
+            else:
+                self._clear_refused_stops()
+        except exceptions.services.generics.RetryableError:
+            self._clear_refused_stops()
+            raise
+        except opensh_exceptions.OpenshiftError as e:
+            if not opensh_exceptions.is_transient(e):
+                logger.warning("Could not stop VM %s (%s), releasing it", self._name, e)
+                return types.states.TaskState.FINISHED
+            # The VM may still run, so the stop keeps waiting. An answer that never came breaks the run of refusals
+            self._clear_refused_stops()
+            return types.states.TaskState.RUNNING
+        return self._check_stop(vm)
+
+    def _is_held_for_removal(self) -> bool:
+        return types.services.Operation.DELETE in self._queue
+
+    def _is_stop_left_after_release(self) -> bool:
+        # Queues saved by the previous version stop the VM after its DELETE, when it may be another user's
+        stopping = self._current_op() in (types.services.Operation.STOP, types.services.Operation.SHUTDOWN)
+        queued_by_snapshot = types.services.Operation.SNAPSHOT_RECOVER in self._queue
+        return stopping and queued_by_snapshot and not self._is_held_for_removal()
+
+    def _forget_released_vm(self) -> None:
+        self._vmid = ""
+
+    def _record_stop_check(self) -> int:
+        with self.storage.as_dict() as data:
+            checks = data.get("stop_checks", 0) + 1
+            data["stop_checks"] = checks
+        return checks
+
+    def _clear_stop_checks(self) -> None:
+        with self.storage.as_dict() as data:
+            data.delete("stop_checks")
+            data.delete("refused_stops")
+
+    def _record_refused_stop(self) -> int:
+        with self.storage.as_dict() as data:
+            refused = data.get("refused_stops", 0) + 1
+            data["refused_stops"] = refused
+        return refused
+
+    def _clear_refused_stops(self) -> None:
+        with self.storage.as_dict() as data:
+            data.delete("refused_stops")

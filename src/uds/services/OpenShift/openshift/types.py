@@ -299,6 +299,8 @@ class VM:
     volume_template: VolumeTemplate
     disks: list[DeviceDisk]
     volumes: list[Volume]
+    run_strategy: str = ""
+    has_instance: bool = False
     # phase: State = State.UNKNOWN  # Use InstanceStatus for phase
 
     def validate(self) -> "VM":
@@ -325,15 +327,18 @@ class VM:
     def from_dict(dictionary: collections.abc.MutableMapping[str, typing.Any]) -> "VM":
         try:
             metadata = dictionary.get("metadata", {})
+            name, uid = metadata.get("name"), metadata.get("uid")
+            if not (isinstance(name, str) and name and isinstance(uid, str) and uid):
+                raise exceptions.OpenshiftError("VM without a name or a UID")
             # A missing status is no name the API reported, so the log names no value for it
             status = dictionary.get("status", {}).get("printableStatus", "")
             spec: dict[str, typing.Any] = dictionary.get("spec", {})
             template = spec.get("template", {}).get("spec", {})
             data_volume_templates = spec.get("dataVolumeTemplates") or []
             return VM(
-                name=metadata.get("name", ""),
+                name=name,
                 namespace=metadata.get("namespace", ""),
-                uid=metadata.get("uid", ""),
+                uid=uid,
                 status=State.from_string(status),
                 volume_template=(
                     VolumeTemplate.from_dict(data_volume_templates[0])
@@ -342,6 +347,8 @@ class VM:
                 ),
                 disks=[DeviceDisk.from_dict(disk) for disk in template.get("devices", {}).get("disks", [])],
                 volumes=[Volume.from_dict(vol) for vol in template.get("volumes", [])],
+                run_strategy=spec.get("runStrategy") or "",
+                has_instance="instance" in dictionary,
                 # phase=State.from_string(phase_str) if phase_str else State.UNKNOWN,
             )
         except Exception as e:

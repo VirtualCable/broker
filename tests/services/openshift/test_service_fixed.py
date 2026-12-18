@@ -334,6 +334,168 @@ class TestOpenshiftServiceFixed(UDSTransactionTestCase):
             self.assertEqual(service.get_and_assign(), "uid-4")
         provider_ctx.__exit__(None, None, None)
 
+    def test_release_twice_is_harmless(self) -> None:
+        """
+        An error cleanup can release a machine that was already released.
+        """
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        vmid = service.get_and_assign()
+        self.assertEqual(service.remove_and_free(vmid).name, "FINISHED")
+        self.assertEqual(service.remove_and_free(vmid).name, "FINISHED")
+        with service._assigned_access() as assigned:
+            self.assertNotIn(vmid, assigned)
+        provider_ctx.__exit__(None, None, None)
+
+    def test_logout_stop_after_the_vm_was_deleted(self) -> None:
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        api = typing.cast(mock.MagicMock, service.api)
+        api.get_vm_info.side_effect = openshift_exceptions.OpenshiftNotFoundError("gone")
+        service.on_logout.value = "stop"
+        userservice = mock.Mock()
+        userservice._vmid = "uid-3"
+        userservice._name = "vm-3"
+        userservice._queue = []
+        service.snapshot_recovery(userservice)
+        self.assertEqual(userservice._queue, [])
+        provider_ctx.__exit__(None, None, None)
+
+    def test_logout_stop_stops_a_running_vm(self) -> None:
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        service.on_logout.value = "stop"
+        userservice = mock.Mock()
+        userservice._vmid = "uid-3"  # vm-3 runs in the fixtures
+        userservice._name = "vm-old"  # stale: the UID decides which VM is stopped
+        userservice._queue = []
+        with mock.patch.object(service, "do_log"):  # The stop is logged on the service
+            service.snapshot_recovery(userservice)
+        self.assertEqual(userservice._queue, [types.services.Operation.NOP, types.services.Operation.SHUTDOWN])
+        provider_ctx.__exit__(None, None, None)
+
+    def test_logout_stop_also_stops_a_vm_that_is_not_off_yet(self) -> None:
+        stop = [types.services.Operation.NOP, types.services.Operation.SHUTDOWN]
+        cases = (
+            (openshift_types.State.STARTING, stop),
+            (openshift_types.State.MIGRATING, stop),
+            (openshift_types.State.STOPPING, stop),
+            (openshift_types.State.PAUSED, stop),
+            (openshift_types.State.STOPPED, []),
+        )
+        for status, queue in cases:
+            with self.subTest(status=status):
+                service, _, provider_ctx = self._create_service_fixed_with_provider()
+                try:
+                    fixtures.replace_vm_info("vm-3", status=status)
+                    service.on_logout.value = "stop"
+                    userservice = mock.Mock()
+                    userservice._vmid = "uid-3"
+                    userservice._name = "vm-3"
+                    userservice._queue = []
+                    with mock.patch.object(service, "do_log"):
+                        service.snapshot_recovery(userservice)
+                    self.assertEqual(userservice._queue, queue)
+                finally:
+                    provider_ctx.__exit__(None, None, None)
+
+    def test_a_running_vm_that_is_being_halted_is_not_ready(self) -> None:
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        api = typing.cast(mock.MagicMock, service.api)
+        api.get_vm_info.side_effect = None
+        halting = copy.deepcopy(fixtures.VMS[2])
+        halting.status = openshift_types.State.RUNNING
+        halting.run_strategy = "Halted"
+        api.get_vm_info.return_value = halting
+        self.assertFalse(service.is_ready("uid-3"))
+        halting.run_strategy = "Always"
+        self.assertTrue(service.is_ready("uid-3"))
+        provider_ctx.__exit__(None, None, None)
+
+    def test_ready_only_while_the_vm_exists_and_runs(self) -> None:
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        api = typing.cast(mock.MagicMock, service.api)
+        # In the fixtures vm-3 runs and vm-4 is stopped
+        self.assertTrue(service.is_ready("uid-3"))
+        self.assertFalse(service.is_ready("uid-4"))
+        api.get_vm_info.side_effect = openshift_exceptions.OpenshiftNotFoundError("gone")
+        # A missing machine is an error for the userservice, not a machine that is not ready yet
+        with self.assertRaises(openshift_exceptions.OpenshiftNotFoundError):
+            service.is_ready("uid-3")
+        provider_ctx.__exit__(None, None, None)
+
+    def test_logout_stop_ignores_a_missing_uid(self) -> None:
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        api = typing.cast(mock.MagicMock, service.api)
+        service.on_logout.value = "stop"
+        userservice = mock.Mock()
+        userservice._vmid = ""
+        userservice._name = "vm-3"
+        userservice._queue = []
+        service.snapshot_recovery(userservice)
+        self.assertEqual(userservice._queue, [])
+        api.list_vms.assert_not_called()
+        api.get_vm_info.assert_not_called()
+        provider_ctx.__exit__(None, None, None)
+
+    def test_set_ready_starts_a_stopped_vm(self) -> None:
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        api = typing.cast(mock.MagicMock, service.api)
+        userservice = fixtures.create_userservice_fixed(service=service)
+        userservice._vmid, userservice._name = "uid-4", "vm-4"  # stopped in the fixtures
+        with mock.patch.object(api, "start_vm", return_value=True) as start_mock:
+            state = userservice.set_ready()
+        self.assertEqual(state, types.states.TaskState.RUNNING)
+        self.assertEqual(userservice._queue, [types.services.Operation.START, types.services.Operation.FINISH])
+        start_mock.assert_called_once_with("vm-4", uid="uid-4", retry_when_unanswered=True)
+        provider_ctx.__exit__(None, None, None)
+
+    def test_set_ready_of_a_deleted_vm_releases_it(self) -> None:
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        api = typing.cast(mock.MagicMock, service.api)
+        userservice = fixtures.create_userservice_fixed(service=service)
+        userservice._vmid, userservice._name = "uid-4", "vm-4"
+        with service._assigned_access() as assigned:
+            assigned.add("uid-4")
+        api.get_vm_info.side_effect = openshift_exceptions.OpenshiftNotFoundError("gone")
+        state = userservice.set_ready()
+        self.assertEqual(state, types.states.TaskState.ERROR)
+        self.assertEqual(userservice._vmid, "")
+        with service._assigned_access() as assigned:
+            self.assertNotIn("uid-4", assigned)
+        provider_ctx.__exit__(None, None, None)
+
+    def test_a_listed_vm_without_uid_is_not_a_deleted_vm(self) -> None:
+        """
+        A listing with a VM that has no UID is a bad answer. It does not show that the machine is gone,
+        so the machine is only not ready yet.
+        """
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        api = typing.cast(mock.MagicMock, service.api)
+        vm = copy.deepcopy(fixtures.VMS[2])
+        userservice = fixtures.create_userservice_fixed(service=service)
+        userservice._vmid, userservice._name = vm.uid, vm.name
+        listed_without_uid = copy.deepcopy(vm)
+        listed_without_uid.uid = ""
+        api.list_vms.return_value = [listed_without_uid]
+        self.assertEqual(userservice.set_ready(), types.states.TaskState.RUNNING)
+        self.assertEqual(userservice._vmid, vm.uid)
+        provider_ctx.__exit__(None, None, None)
+
+    def test_a_vm_answered_without_uid_is_not_a_deleted_vm(self) -> None:
+        """
+        A reply for the VM with no UID is a bad answer, not a VM that changed: the machine is only not ready yet.
+        """
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        api = typing.cast(mock.MagicMock, service.api)
+        vm = copy.deepcopy(fixtures.VMS[2])
+        userservice = fixtures.create_userservice_fixed(service=service)
+        userservice._vmid, userservice._name = vm.uid, vm.name
+        api.list_vms.return_value = [vm]
+        answered_without_uid = copy.deepcopy(vm)
+        answered_without_uid.uid = ""
+        api.get_vm_info.side_effect = lambda *args, **kwargs: answered_without_uid
+        self.assertEqual(userservice.set_ready(), types.states.TaskState.RUNNING)
+        self.assertEqual(userservice._vmid, vm.uid)
+        provider_ctx.__exit__(None, None, None)
+
     def test_a_failing_listing_stops_the_selection_at_once(self) -> None:
         service, _, provider_ctx = self._create_service_fixed_with_provider()
         api = typing.cast(mock.MagicMock, service.api)
@@ -364,4 +526,15 @@ class TestOpenshiftServiceFixed(UDSTransactionTestCase):
         self.assertEqual(result.name, "FINISHED")
         with service._assigned_access() as assigned:
             self.assertNotIn(vmid, assigned)
+        provider_ctx.__exit__(None, None, None)
+
+    def test_an_api_that_gives_no_answer_is_not_a_ready_machine(self) -> None:
+        service, _, provider_ctx = self._create_service_fixed_with_provider()
+        api = typing.cast(mock.MagicMock, service.api)
+        api.get_vm_info.side_effect = openshift_exceptions.OpenshiftConnectionError("no answer")
+        # Not ready: the assignation starts the machine, and that start waits for the API
+        self.assertFalse(service.is_ready("uid-3"))
+        api.get_vm_info.side_effect = openshift_exceptions.OpenshiftAuthError("expired")
+        with self.assertRaises(openshift_exceptions.OpenshiftAuthError):
+            service.is_ready("uid-3")
         provider_ctx.__exit__(None, None, None)

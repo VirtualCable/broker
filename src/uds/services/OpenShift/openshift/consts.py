@@ -27,6 +27,7 @@
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
 Author: Andres Schumann, aschumann at virtualcable dot es
+Author: Janier Rodríguez, jrodriguez at virtualcable dot es
 """
 
 # DEFAULT_PORT = 8006
@@ -36,6 +37,7 @@ import typing
 
 from uds.core import consts
 
+from . import types
 
 # OAuth tokens issued by Openshift last much longer (24h by default), but we prefer to
 # renew ours often enough to not have to care about the cluster's configured lifetime
@@ -52,3 +54,15 @@ MAX_STATUS_MESSAGE_LENGTH: typing.Final[int] = 200
 # Total attempts at a write that the API refuses because the VM changed since it was read
 MAX_UPDATE_ATTEMPTS: typing.Final[int] = 3
 
+# KubeVirt states that do not clear by themselves, so a start fails on them. Image pulls, crash loops and
+# unschedulable VMs can clear while waiting, so they are waited for within the check limit
+START_FAILURE_STATES: typing.Final[frozenset[types.State]] = frozenset(
+    {
+        types.State.ERROR_PVC_NOT_FOUND,
+        types.State.DATA_VOLUME_ERROR,
+    }
+)
+# Checks in a row that a start may be refused while the VM stays off: about two minutes at the checker interval
+MAX_REFUSED_STARTS: typing.Final[int] = 30
+# Checks in a row that a stop may be refused before its VM is released: about two minutes
+MAX_REFUSED_STOPS: typing.Final[int] = 30
