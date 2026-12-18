@@ -1,4 +1,3 @@
-
 #
 # Copyright (c) 2024 Virtual Cable S.L.
 # All rights reserved.
@@ -61,10 +60,12 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         api = userservice.service().provider().api
         vm_mock = mock.Mock()
         vm_mock.status.is_off.return_value = False
-        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
-            with mock.patch.object(api, "start_vm") as start_mock:
-                userservice.op_start()
-                start_mock.assert_not_called()
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm") as start_mock,
+        ):
+            userservice.op_start()
+            start_mock.assert_not_called()
 
     def test_op_start_vm_off(self) -> None:
         """
@@ -74,10 +75,12 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         api = userservice.service().provider().api
         vm_mock = mock.Mock()
         vm_mock.status.is_off.return_value = True
-        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
-            with mock.patch.object(api, "start_vm") as start_mock:
-                userservice.op_start()
-                start_mock.assert_called_once_with("fixed-vm")
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "start_vm") as start_mock,
+        ):
+            userservice.op_start()
+            start_mock.assert_called_once_with("fixed-vm")
 
     # --- Stop operation tests ---
     def test_op_stop_vm_off(self) -> None:
@@ -88,10 +91,12 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         api = userservice.service().provider().api
         vm_mock = mock.Mock()
         vm_mock.status.is_off.return_value = True
-        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
-            with mock.patch.object(api, "stop_vm") as stop_mock:
-                userservice.op_stop()
-                stop_mock.assert_not_called()
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "stop_vm") as stop_mock,
+        ):
+            userservice.op_stop()
+            stop_mock.assert_not_called()
 
     def test_op_stop_vm_running(self) -> None:
         """
@@ -101,10 +106,12 @@ class TestOpenshiftUserServiceFixed(UDSTransactionTestCase):
         api = userservice.service().provider().api
         vm_mock = mock.Mock()
         vm_mock.status.is_off.return_value = False
-        with mock.patch.object(api, "get_vm_info", return_value=vm_mock):
-            with mock.patch.object(api, "stop_vm") as stop_mock:
-                userservice.op_stop()
-                stop_mock.assert_called_once_with("fixed-vm")
+        with (
+            mock.patch.object(api, "get_vm_info", return_value=vm_mock),
+            mock.patch.object(api, "stop_vm") as stop_mock,
+        ):
+            userservice.op_stop()
+            stop_mock.assert_called_once_with("fixed-vm")
 
     # --- Start checker tests ---
     def test_op_start_checker_running(self) -> None:

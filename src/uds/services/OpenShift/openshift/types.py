@@ -312,7 +312,10 @@ class MachineOptions:
 
         if self.instance_type:
             # KubeVirt rejects VMs that set guest cpu/memory together with an instance type
-            vm_obj["spec"]["instancetype"] = {"kind": "VirtualMachineClusterInstancetype", "name": self.instance_type}
+            vm_obj["spec"]["instancetype"] = {
+                "kind": "VirtualMachineClusterInstancetype",
+                "name": self.instance_type,
+            }
             domain.pop("cpu", None)
             domain.pop("memory", None)
             resources = domain.get("resources", {})

@@ -109,7 +109,9 @@ class OpenshiftClient:
                 allow_redirects=False,
             )
             if r.status_code not in (301, 302, 303, 307, 308):
-                raise exceptions.OpenshiftAuthError(f"Unexpected response status while fetching token: {r.status_code}")
+                raise exceptions.OpenshiftAuthError(
+                    f"Unexpected response status while fetching token: {r.status_code}"
+                )
             location = r.headers.get("Location", "")
             logger.debug("Location header: %s", location)
             parsed = urllib.parse.urlparse(location)
@@ -356,7 +358,10 @@ class OpenshiftClient:
         size = response.get("status", {}).get("amount", None)
         if size:
             return size
-        return response.get("spec", {}).get("pvc", {}).get("resources", {}).get("requests", {}).get("storage") or ""
+        return (
+            response.get("spec", {}).get("pvc", {}).get("resources", {}).get("requests", {}).get("storage")
+            or ""
+        )
 
     def get_pvc_size(self, pvc_name: str) -> str:
         """
@@ -500,9 +505,9 @@ class OpenshiftClient:
         provisioner = ""
         if storage_class:
             try:
-                provisioner = self.do_request("GET", f"/apis/storage.k8s.io/v1/storageclasses/{storage_class}").get(
-                    "provisioner", ""
-                )
+                provisioner = self.do_request(
+                    "GET", f"/apis/storage.k8s.io/v1/storageclasses/{storage_class}"
+                ).get("provisioner", "")
             except (exceptions.OpenshiftPermissionError, exceptions.OpenshiftNotFoundError) as e:
                 logger.debug("Could not read storage class %s: %s", storage_class, e)
         return types.StorageInfo(
@@ -524,9 +529,15 @@ class OpenshiftClient:
         but is discarded when the VM is stopped.
         """
         options = options or types.MachineOptions()
-        vm_obj = self.do_request("GET", f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachines/{source_vm_name}")
+        vm_obj = self.do_request(
+            "GET", f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachines/{source_vm_name}"
+        )
 
-        vm_obj["metadata"] = {"name": new_vm_name, "namespace": self._namespace, "labels": vm_obj["metadata"].get("labels", {})}
+        vm_obj["metadata"] = {
+            "name": new_vm_name,
+            "namespace": self._namespace,
+            "labels": vm_obj["metadata"].get("labels", {}),
+        }
         vm_obj.pop("status", None)
         vm_obj["spec"].pop("running", None)
         vm_obj["spec"].pop("dataVolumeTemplates", None)
@@ -534,7 +545,9 @@ class OpenshiftClient:
 
         template_spec: dict[str, typing.Any] = vm_obj["spec"]["template"]["spec"]
         volumes: list[dict[str, typing.Any]] = template_spec.get("volumes", [])
-        persistent_disks = [vol["name"] for vol in volumes if "dataVolume" in vol or "persistentVolumeClaim" in vol]
+        persistent_disks = [
+            vol["name"] for vol in volumes if "dataVolume" in vol or "persistentVolumeClaim" in vol
+        ]
         if len(persistent_disks) > 1:
             raise exceptions.OpenshiftError(
                 f"VM {source_vm_name} has {len(persistent_disks)} persistent disks ({', '.join(persistent_disks)}): "
@@ -554,14 +567,18 @@ class OpenshiftClient:
         options.apply_to_vm(vm_obj)
 
         logger.info("Creating ephemeral VM '%s' over PVC '%s'.", new_vm_name, source_pvc_name)
-        self.do_request("POST", f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachines", data=vm_obj)
+        self.do_request(
+            "POST", f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachines", data=vm_obj
+        )
 
     def list_ephemeral_vms_using_pvc(self, pvc_name: str) -> list[str]:
         """Names of the VMs whose ephemeral disk is backed by ``pvc_name``."""
         response = self.do_request("GET", f"/apis/kubevirt.io/v1/namespaces/{self._namespace}/virtualmachines")
         users: list[str] = []
         for vm in response.get("items", []):
-            volumes: list[dict[str, typing.Any]] = vm.get("spec", {}).get("template", {}).get("spec", {}).get("volumes", [])
+            volumes: list[dict[str, typing.Any]] = (
+                vm.get("spec", {}).get("template", {}).get("spec", {}).get("volumes", [])
+            )
             for vol in volumes:
                 ephemeral: dict[str, typing.Any] = vol.get("ephemeral") or {}
                 claim: dict[str, typing.Any] = ephemeral.get("persistentVolumeClaim") or {}
@@ -755,7 +772,9 @@ class OpenshiftClient:
         return [
             types.StorageClass(
                 name=item["metadata"]["name"],
-                is_default=item["metadata"].get("annotations", {}).get("storageclass.kubernetes.io/is-default-class")
+                is_default=item["metadata"]
+                .get("annotations", {})
+                .get("storageclass.kubernetes.io/is-default-class")
                 == "true",
             )
             for item in response.get("items", [])
