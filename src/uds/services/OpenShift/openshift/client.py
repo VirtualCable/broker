@@ -47,6 +47,15 @@ from . import types
 logger: logging.Logger = logging.getLogger(__name__)
 
 
+def _status_message(response: requests.Response) -> str:
+    try:
+        data = response.json()
+    except ValueError:
+        return ""
+    message = data.get("message") if isinstance(data, dict) else None
+    return message[: consts.MAX_STATUS_MESSAGE_LENGTH] if isinstance(message, str) else ""
+
+
 def cache_key_helper(obj: "OpenshiftClient") -> str:
     return obj.cache_key()
 
@@ -114,7 +123,6 @@ class OpenshiftClient:
                     f"Unexpected response status while fetching token: {r.status_code}"
                 )
             location = r.headers.get("Location", "")
-            logger.debug("Location header: %s", location)
             parsed = urllib.parse.urlparse(location)
             params = urllib.parse.parse_qs(parsed.fragment) or urllib.parse.parse_qs(parsed.query)
             token = params.get("access_token", [None])[0]
@@ -124,8 +132,8 @@ class OpenshiftClient:
         except exceptions.OpenshiftError:
             raise
         except Exception as ex:
-            logger.error("Could not obtain token: %s", ex)
-            raise exceptions.OpenshiftConnectionError(str(ex))
+            logger.error("Could not obtain token (%s)", type(ex).__name__)
+            raise exceptions.OpenshiftConnectionError(f"Cannot get the token from the API: {ex}") from ex
 
     def connect(self, force: bool = False) -> requests.Session:
         # Note: Every access to a Openshit isntantiates this class again
@@ -156,12 +164,12 @@ class OpenshiftClient:
         data: typing.Any = None,
         check_for_success: bool = False,
     ) -> typing.Any:
+        # The body is not logged: VM manifests can carry cloud-init secrets
         logger.debug(
-            "Requesting %s %s with parameters %s and data %s",
+            "Requesting %s %s with parameters %s",
             method.upper(),
             path,
             parameters,
-            data,
         )
         try:
             match method:
@@ -190,10 +198,10 @@ class OpenshiftClient:
                 case _:
                     raise ValueError(f"Unsupported HTTP method: {method}")
         except requests.ConnectionError as e:
-            raise exceptions.OpenshiftConnectionError(str(e))
+            raise exceptions.OpenshiftConnectionError(f"Cannot connect to the API: {e}") from e
         except requests.RequestException as e:
-            raise exceptions.OpenshiftError(f"Error during request: {e!s}")
-        logger.debug("Request result to %s: %s -- %s", path, response.status_code, response.content[:64])
+            raise exceptions.OpenshiftError(f"Error during request: {e}") from e
+        logger.debug("Request result to %s: %s", path, response.status_code)
 
         if not response.ok:
             if response.status_code == 401:
@@ -212,16 +220,20 @@ class OpenshiftClient:
                 logger.debug("Resource not found: %s", path)
                 raise exceptions.OpenshiftNotFoundError(f"Resource not found: {path}")
 
-            error_message = f"Error on request {method.upper()} {path}: {response.status_code} - {response.content.decode('utf8')[:128]}"
+            # Only the Status message goes on: the rest of an error body can echo a manifest with cloud-init secrets
+            error_message = f"Error on request {method.upper()} {path}: {response.status_code}"
             logger.debug(error_message)
+            status_message = _status_message(response)
+            if status_message:
+                error_message += f": {status_message}"
             raise exceptions.OpenshiftError(error_message)
 
         try:
             data = response.json()
         except Exception as e:
-            error_message = f"Error parsing JSON response from {method.upper()} {path}: {e!s}"
+            error_message = f"Error parsing JSON response from {method.upper()} {path} ({type(e).__name__})"
             logger.debug(error_message)
-            raise exceptions.OpenshiftError(error_message)
+            raise exceptions.OpenshiftError(error_message) from None
 
         if check_for_success and not data.get("success", False):
             error_message = f"Error on request {method.upper()} {path}: {data.get('error', 'Unknown error')}"

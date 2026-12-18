@@ -48,3 +48,4 @@ CACHE_VM_INFO_DURATION: typing.Final[int] = consts.cache.SHORTEST_CACHE_TIMEOUT
 CACHE_DURATION_LONG: typing.Final[int] = consts.cache.EXTREME_CACHE_TIMEOUT
 
 MAX_ITEMS_PER_REQUEST: typing.Final[int] = 25  # Max instances per request
+MAX_STATUS_MESSAGE_LENGTH: typing.Final[int] = 200

@@ -27,16 +27,21 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import logging
+import traceback
 import typing
 from unittest import mock
+
+import requests
 
 from tests.utils import vars
 from tests.utils.test import UDSTransactionTestCase
 from uds.services.OpenShift.openshift import client as openshift_client
 from uds.services.OpenShift.openshift import exceptions as openshift_exceptions
+from uds.services.OpenShift.openshift import types as openshift_types
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -202,6 +207,16 @@ class TestOpenshiftClientToken(UDSTransactionTestCase):
             # verify_ssl must be honored, not hardcoded to False
             self.assertFalse(secure_session.call_args.kwargs["verify"])
             self.assertFalse(secure_session.return_value.get.call_args.kwargs["allow_redirects"])
+
+    def test_token_is_not_logged(self) -> None:
+        client = self._client()
+        with (
+            mock.patch(SECURE_SESSION) as secure_session,
+            mock.patch.object(openshift_client, "logger") as logger_mock,
+        ):
+            secure_session.return_value.get.return_value = self._redirect_response("SECRET-TOKEN")
+            self.assertEqual(client.get_token(), "SECRET-TOKEN")
+        self.assertNotIn("SECRET-TOKEN", str(logger_mock.mock_calls))
 
     def test_get_token_on_non_redirect_raises_auth_error(self) -> None:
         response = mock.Mock()
@@ -484,3 +499,273 @@ class TestOpenshiftClientMigratableVolumes(UDSTransactionTestCase):
             self._create_vm_with_fallbacks(None, self._vmi(None), self._kubevirts(None)),
             ["ReadWriteOnce"],
         )
+
+
+class TestOpenshiftClientRequestLogging(UDSTransactionTestCase):
+    """Request bodies can carry cloud-init secrets, so they must not reach the logs."""
+
+    def test_request_body_is_not_logged(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        response = mock.Mock(ok=True, status_code=200, content=b"{}")
+        response.json.return_value = {}
+        session = mock.MagicMock()
+        session.post.return_value = response
+        body = {"spec": {"cloudInitNoCloud": {"userData": "password: SECRET-VALUE"}}}
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertLogs("uds.services.OpenShift.openshift.client", level="DEBUG") as logs,
+        ):
+            client.do_request("POST", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines", data=body)
+
+        self.assertFalse(any("SECRET-VALUE" in line for line in logs.output))
+
+    def test_transport_error_keeps_host_port_and_path(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        session = mock.MagicMock()
+        session.get.side_effect = requests.ConnectionError("https://api.crc.testing:6443/x")
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError) as ctx,
+        ):
+            client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test")
+
+        self.assertIn("https://api.crc.testing:6443/x", str(ctx.exception))
+        self.assertIsInstance(ctx.exception.__cause__, requests.ConnectionError)
+
+    def test_token_error_keeps_host_and_path_but_not_the_log(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        session = mock.MagicMock()
+        session.get.side_effect = requests.ConnectionError("https://oauth.crc.testing/authorize")
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            self.assertLogs("uds.services.OpenShift.openshift.client", level="ERROR") as logs,
+            self.assertRaises(openshift_exceptions.OpenshiftConnectionError) as ctx,
+        ):
+            client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test")
+
+        self.assertIn("https://oauth.crc.testing/authorize", str(ctx.exception))
+        self.assertFalse(any("oauth.crc.testing" in line for line in logs.output))
+
+    def test_timeout_keeps_host_port_and_path(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        session = mock.MagicMock()
+        session.get.side_effect = requests.Timeout("https://api.crc.testing:6443/x")
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertRaises(openshift_exceptions.OpenshiftError) as ctx,
+        ):
+            client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test")
+
+        self.assertIn("https://api.crc.testing:6443/x", str(ctx.exception))
+
+    def test_an_http_error_carries_the_status_message(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        response = mock.Mock(ok=False, status_code=500, content=b"{}")
+        response.json.return_value = {"kind": "Status", "message": "the API is busy"}
+        session = mock.MagicMock()
+        session.get.return_value = response
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertRaises(openshift_exceptions.OpenshiftError) as ctx,
+        ):
+            client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test")
+
+        self.assertIn("500: the API is busy", str(ctx.exception))
+
+    def test_an_http_error_message_is_cut_to_200_characters(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        response = mock.Mock(ok=False, status_code=500, content=b"{}")
+        response.json.return_value = {"message": "#" * 300}
+        session = mock.MagicMock()
+        session.get.return_value = response
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertRaises(openshift_exceptions.OpenshiftError) as ctx,
+        ):
+            client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test")
+
+        self.assertIn(": " + "#" * 200, str(ctx.exception))
+        self.assertNotIn("#" * 201, str(ctx.exception))
+
+    def test_an_http_error_without_a_message_leaves_the_body_out(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        response = mock.Mock(ok=False, status_code=500, content=b'{"spec": {"userData": "SECRET-VALUE"}}')
+        response.json.return_value = {"spec": {"userData": "SECRET-VALUE"}}
+        session = mock.MagicMock()
+        session.get.return_value = response
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertRaises(openshift_exceptions.OpenshiftError) as ctx,
+        ):
+            client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test")
+
+        self.assertIn("500", str(ctx.exception))
+        self.assertNotIn("SECRET-VALUE", str(ctx.exception))
+
+    def test_invalid_json_does_not_reach_the_exception_or_the_log(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        response = mock.Mock(ok=True, status_code=200, content=b"{not json")
+        response.json.side_effect = ValueError("Expecting value: SECRET-VALUE")
+        session = mock.MagicMock()
+        session.get.return_value = response
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertLogs("uds.services.OpenShift.openshift.client", level="DEBUG") as logs,
+            self.assertRaises(openshift_exceptions.OpenshiftError) as ctx,
+        ):
+            client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test")
+
+        self.assertFalse(any("SECRET-VALUE" in line for line in logs.output))
+        self.assertNotIn("SECRET-VALUE", "".join(traceback.format_exception(ctx.exception)))
+
+    def test_unknown_state_is_logged_without_its_value(self) -> None:
+        with self.assertLogs("uds.services.OpenShift.openshift.types", level="WARNING") as logs:
+            state = openshift_types.State.from_string("SECRET-VALUE")
+        self.assertEqual(state, openshift_types.State.UNKNOWN)
+        self.assertFalse(any("SECRET-VALUE" in line for line in logs.output))
+
+    def test_error_body_that_is_not_utf8_raises_openshift_error(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        response = mock.Mock(ok=False, status_code=500, content=b"\xff\xfe broken body")
+        session = mock.MagicMock()
+        session.get.return_value = response
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            self.assertRaises(openshift_exceptions.OpenshiftError),
+        ):
+            client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines")
+
+    def test_response_body_is_not_logged(self) -> None:
+        client = openshift_client.OpenshiftClient(
+            cluster_url="https://oauth-openshift.apps-crc.testing",
+            api_url="https://api.crc.testing:6443",
+            username="kubeadmin",
+            password="test-password",
+            namespace="default",
+        )
+        response = mock.Mock(ok=True, status_code=200, content=b'{"metadata": {"name": "SECRET-IN-RESPONSE"}}')
+        response.json.return_value = {}
+        session = mock.MagicMock()
+        session.get.return_value = response
+
+        with (
+            mock.patch(SECURE_SESSION, return_value=session),
+            mock.patch.object(client, "get_token", return_value="token"),
+            mock.patch.object(openshift_client, "logger") as logger_mock,
+        ):
+            client.do_request("GET", "/apis/kubevirt.io/v1/namespaces/default/virtualmachines/vm-test")
+
+        self.assertNotIn("SECRET-IN-RESPONSE", str(logger_mock.mock_calls))
+
+
+class TestOpenshiftUnknownStateLog(UDSTransactionTestCase):
+    """The log names an unknown VM state only when it is a plain word."""
+
+    LOGGER: typing.Final[str] = "uds.services.OpenShift.openshift.types"
+    GENERIC: typing.Final[str] = (
+        "WARNING:uds.services.OpenShift.openshift.types:Unknown instance state reported by the API"
+    )
+
+    def test_a_plain_word_is_named_in_the_log(self) -> None:
+        with self.assertLogs(self.LOGGER, level="WARNING") as logs:
+            self.assertEqual(openshift_types.State.from_string("Hibernating"), openshift_types.State.UNKNOWN)
+        self.assertEqual(logs.output, [f"{self.GENERIC}: Hibernating"])
+
+    def test_other_text_is_not_named_in_the_log(self) -> None:
+        for text in ("x" * 200, "Hibernating-2", "Hibernating\nforged line", "password=secret", "Hibernación"):
+            with self.subTest(text=text[:24]):
+                with self.assertLogs(self.LOGGER, level="WARNING") as logs:
+                    openshift_types.State.from_string(text)
+                self.assertEqual(logs.output, [self.GENERIC])
+
+    def test_a_word_of_the_maximum_length_is_named_and_a_longer_one_is_not(self) -> None:
+        for text, expected in (("A" * 32, f"{self.GENERIC}: {'A' * 32}"), ("A" * 33, self.GENERIC)):
+            with self.subTest(length=len(text)):
+                with self.assertLogs(self.LOGGER, level="WARNING") as logs:
+                    openshift_types.State.from_string(text)
+                self.assertEqual(logs.output, [expected])
+
+    def test_a_value_that_is_not_text_is_logged_without_a_value(self) -> None:
+        for value in (5, ["Hibernating"]):
+            with self.subTest(value=value):
+                with self.assertLogs(self.LOGGER, level="WARNING") as logs:
+                    state = openshift_types.State.from_string(typing.cast("str", value))
+                self.assertEqual(state, openshift_types.State.UNKNOWN)
+                self.assertEqual(logs.output, [self.GENERIC])
+
+    def test_a_missing_status_is_logged_without_a_value(self) -> None:
+        with self.assertLogs(self.LOGGER, level="WARNING") as logs:
+            openshift_types.VM.from_dict({"metadata": {"name": "vm-test", "uid": "uid-test"}, "spec": {"running": False}})
+        self.assertIn(self.GENERIC, logs.output)
+        self.assertFalse(any("UNKNOWN" in line for line in logs.output))
