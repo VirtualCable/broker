@@ -457,7 +457,9 @@ class ServicesPools(ModelHandler[ServicePoolItem]):
 
         state = item.state
         if item.is_in_maintenance():
-            state = State.MAINTENANCE
+            # Keep the "locked" information visible: a locked pool in maintenance
+            # gets its own visual state so the API/GUI can treat it as locked
+            state = State.MAINTENANCE_LOCKED if item.is_locked() else State.MAINTENANCE
         # This needs a lot of queries, and really does not apport anything important to the report
         # elif UserServiceManager.manager().canInitiateServiceFromDeployedService(item) is False:
         #     state = State.SLOWED_DOWN

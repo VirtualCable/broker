@@ -1,4 +1,3 @@
-
 #
 # Copyright (c) 2012-2021 Virtual Cable S.L.
 # All rights reserved.
@@ -66,6 +65,8 @@ class State(enum.StrEnum):
     FOR_EXECUTE = "X"
     # "Visual" state, no element will be in fact in maintenance, but used to show "Services Pools" for which a Provider is in maintenance
     MAINTENANCE = "Y"
+    # "Visual" state, combination of MAINTENANCE and LOCKED: a locked "Service Pool" whose Provider is in maintenance
+    MAINTENANCE_LOCKED = "N"
     # "Visual" state, no element will be in fact in WAITING_OS, but used to show "User Services" that are waiting for os manager
     WAITING_OS = "Z"
     # "Visual" state, no element will be in fact in META_MEMBER, but used to show "User Services" that are waiting for os manager
@@ -208,6 +209,7 @@ _TRANSLATIONS: typing.Final[dict[State, str]] = {
     State.FOR_EXECUTE: _("Waiting execution"),
     State.BALANCING: _("Balancing"),
     State.MAINTENANCE: _("In maintenance"),
+    State.MAINTENANCE_LOCKED: _("Locked (in maintenance)"),
     State.WAITING_OS: _("Waiting OS"),
     State.SLOWED_DOWN: _("Too many preparing services"),
     State.META_MEMBER: _("Meta member"),
