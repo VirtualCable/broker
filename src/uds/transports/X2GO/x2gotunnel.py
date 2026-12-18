@@ -63,7 +63,7 @@ class TX2GOTransport(BaseX2GOTransport):
     type_name = _("X2Go")
     type_type = "TX2GOTransport"
     type_description = _("X2Go access (Experimental). Tunneled connection.")
-    group = types.transports.Grouping.TUNNELED
+    type_group = types.transports.Grouping.TUNNELED
 
     tunnel = fields.tunnel_field()
     startup_time = fields.tunnel_startup_time_secs()

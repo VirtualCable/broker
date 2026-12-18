@@ -70,7 +70,7 @@ class OpenNebulaProvider(ServiceProvider):  # pylint: disable=too-many-public-me
     # : BEFORE sending it to administration interface, so don't forget to
     # : mark it as _ (using gettext_noop)
     icon_file = "provider.png"
-    group = types.services.ProviderGrouping.CLOUD_PROVIDERS
+    type_group = types.services.ProviderGrouping.CLOUD_PROVIDERS
 
     # now comes the form fields
     # There is always two fields that are requested to the admin, that are:
@@ -93,7 +93,9 @@ class OpenNebulaProvider(ServiceProvider):  # pylint: disable=too-many-public-me
     ssl = gui.CheckBoxField(
         label=_("Use SSL"),
         order=3,
-        tooltip=_("If checked, the connection will be forced to be ssl (will not work if server is not providing ssl)"),
+        tooltip=_(
+            "If checked, the connection will be forced to be ssl (will not work if server is not providing ssl)"
+        ),
     )
     username = gui.TextField(
         length=32,

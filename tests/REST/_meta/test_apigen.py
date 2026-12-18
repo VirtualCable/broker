@@ -80,10 +80,12 @@ class FakeTransport(transports.Transport):
     own_link = True
     supported_oss = consts.os.ALL_OS_LIST
     PROTOCOL = types.transports.Protocol.OTHER
-    group = types.transports.Grouping.DIRECT
+    type_group = types.transports.Grouping.DIRECT
 
     text_fld = ui.gui.TextField(label="text_fld", tooltip="text_fld tooltip", required=True)
-    text_auto_fld = ui.gui.TextAutocompleteField(label="text_auto_fld", tooltip="text_auto_fld tooltip", required=True)
+    text_auto_fld = ui.gui.TextAutocompleteField(
+        label="text_auto_fld", tooltip="text_auto_fld tooltip", required=True
+    )
     num_fld = ui.gui.NumericField(label="num_fld", tooltip="num_fld tooltip", required=True)
     pass_fld = ui.gui.PasswordField(label="pass_fld", tooltip="pass_fld tooltip", required=True)
     hidden_fld = ui.gui.HiddenField(label="hidden_fld")
@@ -225,7 +227,9 @@ class TestApiGenBasic(UDSTestCase):
         self.assertEqual(util_api.python_type_to_openapi(str), types.rest.api.SchemaProperty(type="string"))
         self.assertEqual(util_api.python_type_to_openapi(float), types.rest.api.SchemaProperty(type="number"))
         self.assertEqual(util_api.python_type_to_openapi(bool), types.rest.api.SchemaProperty(type="boolean"))
-        self.assertEqual(util_api.python_type_to_openapi(type(None)), types.rest.api.SchemaProperty(type="null"))
+        self.assertEqual(
+            util_api.python_type_to_openapi(type(None)), types.rest.api.SchemaProperty(type="null")
+        )
 
         # Test list, dict, union and enums (Enum, IntEnum, StrEnum)
         self.assertEqual(
@@ -350,8 +354,12 @@ class TestApiGenBasic(UDSTestCase):
                             "field_dict_2": {"additionalProperties": {"type": "string"}, "type": "object"},
                             "field_enum": {"enum": ["value1", "value2"], "type": "string"},
                             "field_optional": {"oneOf": [{"type": "string"}, {"type": "null"}]},
-                            "field_union": {"oneOf": [{"type": "string"}, {"format": "int64", "type": "integer"}]},
-                            "field_union_2": {"oneOf": [{"type": "string"}, {"format": "int64", "type": "integer"}]},
+                            "field_union": {
+                                "oneOf": [{"type": "string"}, {"format": "int64", "type": "integer"}]
+                            },
+                            "field_union_2": {
+                                "oneOf": [{"type": "string"}, {"format": "int64", "type": "integer"}]
+                            },
                         },
                         "required": ["field_str", "field_int", "field_float"],
                     }

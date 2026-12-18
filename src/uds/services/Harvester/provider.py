@@ -55,62 +55,60 @@ if typing.TYPE_CHECKING:
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-def cache_key_helper(self: 'HarvesterProvider') -> str:
+def cache_key_helper(self: "HarvesterProvider") -> str:
     return self.api.cache_key()
 
 
 class HarvesterProvider(ServiceProvider):
-    offers: typing.ClassVar[list[type['Service']]] = [HarvesterService]
-    type_name = _('SUSE Virtualization')
-    type_type = 'HarvesterProvider'
-    type_description = _('SUSE Virtualization (Harvester/KubeVirt) based VMs provider')
-    icon_file = 'provider.png'
-    group = core_types.services.ProviderGrouping.CLOUD_PROVIDERS
+    offers: typing.ClassVar[list[type["Service"]]] = [HarvesterService]
+    type_name = _("SUSE Virtualization")
+    type_type = "HarvesterProvider"
+    type_description = _("SUSE Virtualization (Harvester/KubeVirt) based VMs provider")
+    icon_file = "provider.png"
+    type_group = core_types.services.ProviderGrouping.CLOUD_PROVIDERS
 
     api_url = gui.TextField(
         order=1,
         length=256,
-        label=_('Harvester API URL'),
-        tooltip=_('Harvester management URL, e.g. https://harvester.example.com'),
+        label=_("Harvester API URL"),
+        tooltip=_("Harvester management URL, e.g. https://harvester.example.com"),
         required=True,
-        default='',
+        default="",
     )
     api_token = gui.PasswordField(
         order=2,
         length=256,
-        label=_('API token'),
-        tooltip=_(
-            'Harvester API key (GUI: User > Generate API Key). Expires as configured in Harvester.'
-        ),
+        label=_("API token"),
+        tooltip=_("Harvester API key (GUI: User > Generate API Key). Expires as configured in Harvester."),
         required=True,
-        default='',
+        default="",
     )
     namespace = gui.TextField(
         order=3,
         length=64,
-        label=_('Namespace'),
+        label=_("Namespace"),
         tooltip=_('Harvester/Kubernetes namespace to create the VMs on (default: "default")'),
         required=True,
-        default='default',
+        default="default",
     )
     verify_ssl = fields.verify_ssl_field(order=4)
     concurrent_creation_limit = fields.concurrent_creation_limit_field()
     concurrent_removal_limit = fields.concurrent_removal_limit_field()
     timeout = fields.timeout_field()
 
-    _cached_api: 'client.HarvesterClient | None' = None
+    _cached_api: "client.HarvesterClient | None" = None
 
     @typing.override
-    def initialize(self, values: 'core_types.core.ValuesType') -> None:
+    def initialize(self, values: "core_types.core.ValuesType") -> None:
         self._cached_api = None  # Config may have changed, do not reuse the client
 
     @property
-    def api(self) -> 'client.HarvesterClient':
+    def api(self) -> "client.HarvesterClient":
         if self._cached_api is None:
             self._cached_api = client.HarvesterClient(
-                endpoint=self.api_url.value.rstrip('/'),
+                endpoint=self.api_url.value.rstrip("/"),
                 api_token=self.api_token.value,
-                namespace=self.namespace.value or 'default',
+                namespace=self.namespace.value or "default",
                 timeout=self.timeout.as_int(),
                 verify_ssl=self.verify_ssl.as_bool(),
             )
@@ -120,7 +118,7 @@ class HarvesterProvider(ServiceProvider):
         return self.api.test()
 
     @cached(
-        'reachable',
+        "reachable",
         consts.cache.SHORT_CACHE_TIMEOUT,
         key_helper=cache_key_helper,
     )
@@ -130,12 +128,12 @@ class HarvesterProvider(ServiceProvider):
     @staticmethod
     @typing.override
     def test(
-        env: 'environment.Environment', data: 'core_types.core.ValuesType'
-    ) -> 'core_types.core.TestResult':
+        env: "environment.Environment", data: "core_types.core.ValuesType"
+    ) -> "core_types.core.TestResult":
         ov = HarvesterProvider(env, data)
         if ov.test_connection() is True:
-            return core_types.core.TestResult(True, _('Connection works fine'))
-        return core_types.core.TestResult(False, _('Connection failed. Check connection params'))
+            return core_types.core.TestResult(True, _("Connection works fine"))
+        return core_types.core.TestResult(False, _("Connection failed. Check connection params"))
 
     # Utility
     def sanitized_name(self, name: str) -> str:
@@ -149,9 +147,9 @@ class HarvesterProvider(ServiceProvider):
         """
         name = name.lower()
         # Replace any character not allowed with '-'
-        name = re.sub(r'[^a-z0-9.-]', '-', name)
+        name = re.sub(r"[^a-z0-9.-]", "-", name)
         # Collapse multiple '-' into one
-        name = re.sub(r'-{2,}', '-', name)
+        name = re.sub(r"-{2,}", "-", name)
         # Remove leading/trailing non-alphanumeric characters
-        name = re.sub(r'^[^a-z0-9]+|[^a-z0-9]+$', '', name)
+        name = re.sub(r"^[^a-z0-9]+|[^a-z0-9]+$", "", name)
         return name[:63]

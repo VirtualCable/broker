@@ -279,10 +279,7 @@ class AssignedUserService(DetailHandler[UserServiceItem]):
     def delete_item(self, parent: "Model", item: str, cache: bool = False) -> None:
         parent = ensure.is_instance(parent, models.ServicePool)
         try:
-            if cache:
-                userservice = parent.cached_users_services().get(uuid=process_uuid(item))
-            else:
-                userservice = parent.assigned_user_services().get(uuid=process_uuid(item))
+            userservice = self.get_qs(parent).get(uuid=process_uuid(item))
         except Exception as e:
             logger.error("Error deleting user service %s from %s: %s", item, parent, e)
             raise exceptions.rest.ResponseError(_("Error deleting user service")) from None
@@ -310,7 +307,7 @@ class AssignedUserService(DetailHandler[UserServiceItem]):
         parent = ensure.is_instance(parent, models.ServicePool)
         if not item:
             raise exceptions.rest.RequestError("Only modify is allowed")
-        fields = self.fields_from_params(["auth_id:_", "user_id:_", "ip:_"])
+        fields = self.fields_from_params(["auth_id:_", "user_id:_", "ip:_", "cache_level:_"])
 
         # Scope the write to this endpoint's queryset: a cached service is
         # invisible to the assigned URL and vice versa.
@@ -337,6 +334,11 @@ class AssignedUserService(DetailHandler[UserServiceItem]):
         elif "ip" in fields:
             log_string = f"Changed IP of user service {userservice.friendly_name} to {fields['ip']} by {self._user.pretty_name}"
             userservice.log_ip(fields["ip"])
+        elif self.FOR_CACHED and "cache_level" in fields:
+            self._take_out_of_cache(parent, userservice, fields["cache_level"])
+            log_string = (
+                f"Moved user service {userservice.friendly_name} out of the cache by {self._user.pretty_name}"
+            )
         else:
             raise exceptions.rest.RequestError("Invalid fields")
 
@@ -345,6 +347,17 @@ class AssignedUserService(DetailHandler[UserServiceItem]):
         log.log(userservice, types.log.LogLevel.INFO, log_string, types.log.LogSource.ADMIN)
 
         return self.get_item(parent, userservice.uuid)
+
+    @staticmethod
+    def _take_out_of_cache(
+        parent: models.ServicePool, userservice: models.UserService, cache_level: typing.Any
+    ) -> None:
+        # Only a locked pool keeps the services of an older publication alive. Out of the cache they
+        # are no longer counted as cache nor handed to a user, so the pool builds their replacement.
+        if parent.state != State.LOCKED or str(cache_level) != str(types.services.CacheLevel.NONE.value):
+            raise exceptions.rest.RequestError("A cached service can only leave the cache of a locked pool")
+        userservice.cache_level = types.services.CacheLevel.NONE
+        userservice.save(update_fields=["cache_level"])
 
     def reset(self, parent: "models.ServicePool", item: str) -> typing.Any:
         if not parent.capabilities().can_reset:

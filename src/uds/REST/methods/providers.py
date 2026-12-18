@@ -191,7 +191,9 @@ class Providers(ModelHandler[ProviderItem]):
         group_order = list(types.services.ProviderGrouping)
         return sorted(
             services.factory().providers().values(),
-            key=lambda provider_type: group_order.index(provider_type.group),
+            key=lambda provider_type: group_order.index(
+                typing.cast(types.services.ProviderGrouping, provider_type.type_group)
+            ),
         )
 
     # Gui related

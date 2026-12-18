@@ -82,7 +82,7 @@ class Transport(Module):
     PROTOCOL: typing.ClassVar[types.transports.Protocol] = types.transports.Protocol.NONE
 
     # For allowing grouping transport on dashboard "new" menu, and maybe other places
-    group: typing.ClassVar[types.transports.Grouping] = types.transports.Grouping.DIRECT
+    type_group = types.transports.Grouping.DIRECT
 
     # Degraded mode switch. Plain False means "not enabled, not configurable".
     # Transports that implement is_ip_reachable() override this with

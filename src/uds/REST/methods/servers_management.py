@@ -1011,13 +1011,15 @@ def get_server_counters(
                 for x in stats
             ]
 
-            if len(val) >= 2:
+            # Gaps come filled with zeroes, so an answer with no figures yet is as long as any other:
+            # keeping it would hide for hours the first figures of a server that has just started.
+            if any(point["value"] for point in val):
                 cache.put(
                     cache_key,
                     codecs.encode(pickletools.optimize(pickle.dumps(val, protocol=-1)), "zip"),
                     CACHE_TIME * 2,
                 )
-            else:
+            elif len(val) < 2:
                 # Generate as much points as needed with 0 value
                 interval_seconds = interval.seconds()
                 start_stamp = int(since.timestamp())
