@@ -931,3 +931,20 @@ class TestOpenshiftUnknownStateLog(UDSTransactionTestCase):
             openshift_types.VM.from_dict({"metadata": {"name": "vm-test", "uid": "uid-test"}, "spec": {"running": False}})
         self.assertIn(self.GENERIC, logs.output)
         self.assertFalse(any("UNKNOWN" in line for line in logs.output))
+
+
+class TestOpenshiftVmFromDict(UDSTransactionTestCase):
+    """A VM manifest without DataVolume templates must still be parsed."""
+
+    def test_empty_or_missing_data_volume_templates(self) -> None:
+        specs: tuple[dict[str, typing.Any], ...] = ({"dataVolumeTemplates": []}, {"dataVolumeTemplates": None}, {})
+        for spec in specs:
+            with self.subTest(spec=spec):
+                vm = openshift_types.VM.from_dict(
+                    {
+                        "metadata": {"name": "vm-test", "namespace": "default", "uid": "uid-test"},
+                        "spec": {"template": {"spec": {}}, **spec},
+                        "status": {"printableStatus": "Stopped"},
+                    }
+                )
+                self.assertEqual(vm.volume_template, openshift_types.VolumeTemplate.none())

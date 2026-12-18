@@ -311,12 +311,17 @@ class VM:
             status = dictionary.get("status", {}).get("printableStatus", "")
             spec: dict[str, typing.Any] = dictionary.get("spec", {})
             template = spec.get("template", {}).get("spec", {})
+            data_volume_templates = spec.get("dataVolumeTemplates") or []
             return VM(
                 name=metadata.get("name", ""),
                 namespace=metadata.get("namespace", ""),
                 uid=metadata.get("uid", ""),
                 status=State.from_string(status),
-                volume_template=VolumeTemplate.from_dict(spec.get("dataVolumeTemplates", [{}])[0]),
+                volume_template=(
+                    VolumeTemplate.from_dict(data_volume_templates[0])
+                    if data_volume_templates
+                    else VolumeTemplate.none()
+                ),
                 disks=[DeviceDisk.from_dict(disk) for disk in template.get("devices", {}).get("disks", [])],
                 volumes=[Volume.from_dict(vol) for vol in template.get("volumes", [])],
                 # phase=State.from_string(phase_str) if phase_str else State.UNKNOWN,
