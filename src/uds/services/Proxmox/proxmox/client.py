@@ -511,7 +511,7 @@ class ProxmoxClient:
         """
         if group and self.get_major_version() >= 9:
             # Stale group, i.e. persisted on a service configured against a pre-9 Proxmox
-            logger.warning(
+            logger.debug(
                 "Ignoring HA group '%s' for vm %s: HA groups do not exist on Proxmox VE >= 9", group, vmid
             )
             group = None
