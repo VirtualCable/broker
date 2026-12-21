@@ -316,7 +316,9 @@ class ProxmoxClient:
         ]
 
     def node_has_vgpus_available(self, node: str, vgpu_type: str | None, **kwargs: typing.Any) -> bool:
-        return any(gpu.available and (vgpu_type is None or gpu.type == vgpu_type) for gpu in self.list_node_vgpus(node))
+        return any(
+            gpu.available and (vgpu_type is None or gpu.type == vgpu_type) for gpu in self.list_node_vgpus(node)
+        )
 
     def get_best_node_for_vm(
         self,
@@ -383,8 +385,12 @@ class ProxmoxClient:
         vminfo = self.get_vm_info(vmid)
 
         # Ensure exists target storage
-        if target_storage and not any(s.storage == target_storage for s in self.list_storages(node=target_node)):
-            raise exceptions.ProxmoxDoesNotExists(f'Storage "{target_storage}" does not exist on node "{target_node}"')
+        if target_storage and not any(
+            s.storage == target_storage for s in self.list_storages(node=target_node)
+        ):
+            raise exceptions.ProxmoxDoesNotExists(
+                f'Storage "{target_storage}" does not exist on node "{target_node}"'
+            )
 
         # Ensure exists target pool, (id is in fact the name of the pool)
         if target_pool and not any(p.id == target_pool for p in self.list_pools()):
@@ -434,7 +440,9 @@ class ProxmoxClient:
 
         # Check if mustHaveVGPUS is compatible with the node
         if must_have_vgpus is not None and must_have_vgpus != bool(self.list_node_gpu_devices(target_node)):
-            raise exceptions.ProxmoxNoGPUError(f'Node "{target_node}" does not have VGPUS and they are required')
+            raise exceptions.ProxmoxNoGPUError(
+                f'Node "{target_node}" does not have VGPUS and they are required'
+            )
 
         if vminfo.vgpu_type is not None and not self.node_has_vgpus_available(target_node, vminfo.vgpu_type):
             raise exceptions.ProxmoxNoGPUError(
@@ -475,11 +483,18 @@ class ProxmoxClient:
             exec_result=result,
         )
 
+    def get_major_version(self) -> int:
+        """
+        Returns the major version of the Proxmox server as an integer.
+
+        Note: get_version() is cached, so this is cheap to call repeatedly.
+        """
+        return int(self.get_version().split(".", 1)[0])
+
     @cached("hagrps", consts.CACHE_DURATION, key_helper=caching_key_helper)
     def list_ha_groups(self, **kwargs: typing.Any) -> list[str]:
-        version = self.get_version()
-        # Version 9 does not have the security groups
-        if version[0] >= "9":
+        # Proxmox VE 9 replaced HA groups with node affinity rules
+        if self.get_major_version() >= 9:
             return []
         return [g["group"] for g in self.do_get("cluster/ha/groups")["data"]]
 
@@ -491,7 +506,16 @@ class ProxmoxClient:
             vmid (int): The ID of the virtual machine.
             started (bool, optional): Whether the virtual machine should be started. Defaults to False.
             group (str, optional): The group to which the virtual machine belongs. Defaults to None.
+                Ignored on Proxmox VE 9 and newer: HA groups were replaced by node affinity
+                rules, and sending a group once they have been migrated is rejected by the API.
         """
+        if group and self.get_major_version() >= 9:
+            # Stale group, i.e. persisted on a service configured against a pre-9 Proxmox
+            logger.warning(
+                "Ignoring HA group '%s' for vm %s: HA groups do not exist on Proxmox VE >= 9", group, vmid
+            )
+            group = None
+
         self.do_post(
             "cluster/ha/resources",
             data=[
@@ -568,9 +592,9 @@ class ProxmoxClient:
     def list_storage_volumes(self, node: str, storage: str, **kwargs: typing.Any) -> list[str]:
         return [
             volume["volid"]
-            for volume in self.do_get(
-                f"nodes/{node}/storage/{urllib.parse.quote(storage)}/content", node=node
-            )["data"]
+            for volume in self.do_get(f"nodes/{node}/storage/{urllib.parse.quote(storage)}/content", node=node)[
+                "data"
+            ]
         ]
 
     def get_existing_disks(self, disks: collections.abc.Iterable[str], node: str) -> list[str]:
@@ -637,7 +661,9 @@ class ProxmoxClient:
             ("snapname", name),
             ("description", description or f"UDS Snapshot created at {time.strftime('%c')}"),
         ]
-        return types.ExecResult.from_dict(self.do_post(f"nodes/{node}/qemu/{vmid}/snapshot", data=params, node=node))
+        return types.ExecResult.from_dict(
+            self.do_post(f"nodes/{node}/qemu/{vmid}/snapshot", data=params, node=node)
+        )
 
     def delete_snapshot(
         self,
@@ -649,7 +675,9 @@ class ProxmoxClient:
         node = node or self.get_vm_info(vmid).node
         if name is None:
             raise exceptions.ProxmoxError("Snapshot name is required")
-        return types.ExecResult.from_dict(self.do_delete(f"nodes/{node}/qemu/{vmid}/snapshot/{name}", node=node))
+        return types.ExecResult.from_dict(
+            self.do_delete(f"nodes/{node}/qemu/{vmid}/snapshot/{name}", node=node)
+        )
 
     def restore_snapshot(
         self,
@@ -661,7 +689,9 @@ class ProxmoxClient:
         node = node or self.get_vm_info(vmid).node
         if name is None:
             raise exceptions.ProxmoxError("Snapshot name is required")
-        return types.ExecResult.from_dict(self.do_post(f"nodes/{node}/qemu/{vmid}/snapshot/{name}/rollback", node=node))
+        return types.ExecResult.from_dict(
+            self.do_post(f"nodes/{node}/qemu/{vmid}/snapshot/{name}/rollback", node=node)
+        )
 
     def get_task_info(self, node: str, upid: str) -> types.TaskStatus:
         # On older Versions, the result of some operations are simply missing
@@ -749,7 +779,9 @@ class ProxmoxClient:
     @cached("vmc", consts.CACHE_VM_INFO_DURATION, key_helper=caching_key_helper)
     def get_vm_config(self, vmid: int, node: str | None = None, **kwargs: typing.Any) -> types.VMConfiguration:
         node = node or self.get_vm_info(vmid).node
-        return types.VMConfiguration.from_dict(self.do_get(f"nodes/{node}/qemu/{vmid}/config", node=node)["data"])
+        return types.VMConfiguration.from_dict(
+            self.do_get(f"nodes/{node}/qemu/{vmid}/config", node=node)["data"]
+        )
 
     def set_vm_net_mac(
         self,
@@ -886,7 +918,9 @@ class ProxmoxClient:
         return [types.PoolInfo.from_dict(pool_info) for pool_info in self.do_get("pools")["data"]]
 
     @cached("pool", consts.CACHE_DURATION, key_helper=caching_key_helper)
-    def get_pool_info(self, poolid: str, retrieve_vm_names: bool = False, **kwargs: typing.Any) -> types.PoolInfo:
+    def get_pool_info(
+        self, poolid: str, retrieve_vm_names: bool = False, **kwargs: typing.Any
+    ) -> types.PoolInfo:
         pool_info = types.PoolInfo.from_dict(self.do_get(f"pools/{poolid}")["data"], poolid=poolid)
         if retrieve_vm_names:
             for i in range(len(pool_info.members)):
