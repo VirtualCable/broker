@@ -27,6 +27,7 @@
 
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import dataclasses
@@ -131,6 +132,7 @@ class TicketChannelPolicy:
     webcam: bool = False
     printer: bool = False
     lock: bool = False
+    mic: bool = False
 
 
 @dataclasses.dataclass
@@ -495,13 +497,14 @@ class BaseUdsRPTransport(transports.Transport):
             display=display,
             video=video,
             channels=TicketChannelPolicy(
-                audio=self.enable_audio.as_bool(),
+                audio=self.enable_audio.as_bool() or self.enable_microphone.as_bool(),
                 clipboard=self.enable_clipboard.as_bool(),
                 storage=self.enable_storage.as_bool(),
                 smartcard=self.enable_smartcard.as_bool(),
                 webcam=self.enable_webcam.as_bool(),
                 printer=self.enable_printers.as_bool(),
                 lock=self.allow_lock.as_bool(),
+                mic=self.enable_microphone.as_bool(),
             ),
             wallpaper_off=self.wallpaper_off.as_bool(),
             # "Empty creds" means the client collects them interactively:

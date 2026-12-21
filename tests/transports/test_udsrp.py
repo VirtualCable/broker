@@ -26,6 +26,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 Author: Adolfo Gómez, dkmaster at dkmon dot com
+Author: Andres Schumann, aschumann at virtualcable dot es
 """
 
 import os
@@ -289,6 +290,7 @@ class UdsRPTransportTest(UDSTestCase):
                 "webcam": False,
                 "printer": False,
                 "lock": False,
+                "mic": False,
             },
         )
         self.assertTrue(payload["wallpaper_off"])
@@ -363,6 +365,15 @@ class UdsRPTransportTest(UDSTestCase):
         self.assertTrue(channels["smartcard"])
         self.assertFalse(channels["storage"])
         self.assertTrue(channels["lock"])
+
+    def test_payload_mic_implies_audio(self) -> None:
+        transport = self._transport()
+        transport.enable_audio.value = False
+        transport.enable_microphone.value = True
+
+        channels = self._payload(transport)["channels"]
+        self.assertTrue(channels["audio"])
+        self.assertTrue(channels["mic"])
 
     # --- Structure ------------------------------------------------------
 
