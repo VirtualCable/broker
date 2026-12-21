@@ -101,7 +101,9 @@ class TestProxmoxClientHA(UDSTestCase):
                 with (
                     mock.patch.object(client, "get_version", return_value=version),
                     mock.patch.object(client, "do_post") as do_post,
-                    self.assertLogs(prox_client.logger.name, level="WARNING") as logs,
+                    # The notice is emitted at DEBUG level: an expected, already-handled
+                    # condition that would flood the log on clusters with many migrated VMs
+                    self.assertLogs(prox_client.logger.name, level="DEBUG") as logs,
                 ):
                     client.enable_vm_ha(100, started=True, group="stale-group")
                     do_post.assert_called_once_with("cluster/ha/resources", data=self._expected_ha_data(None))
