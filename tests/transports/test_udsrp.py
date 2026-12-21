@@ -392,6 +392,15 @@ class UdsRPTransportTest(UDSTestCase):
         self.assertTrue(channels["audio"])
         self.assertTrue(channels["mic"])
 
+    def test_payload_audio_on_with_audio_and_microphone(self) -> None:
+        transport = self._transport()
+        transport.enable_audio.value = True
+        transport.enable_microphone.value = True
+
+        channels = self._payload(transport)["channels"]
+        self.assertTrue(channels["audio"])
+        self.assertTrue(channels["mic"])
+
     def test_form_rejects_microphone_without_audio(self) -> None:
         with self.assertRaises(exceptions.ui.ValidationError):
             UdsRPTransport(self.create_environment(), {"enable_audio": False, "enable_microphone": True})
