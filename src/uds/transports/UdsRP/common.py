@@ -34,9 +34,11 @@ import dataclasses
 import logging
 import typing
 
+from django.utils.translation import gettext
 from django.utils.translation import gettext_noop as _
 
 from uds import models
+from uds.core import exceptions
 from uds.core import transports
 from uds.core import types
 from uds.core import ui
@@ -401,6 +403,14 @@ class BaseUdsRPTransport(transports.Transport):
     ticket_validity = fields.tunnel_ticket_validity_field(order=99)
 
     degraded_mode = fields.degraded_mode_field()
+
+    @typing.override
+    def initialize(self, values: types.core.ValuesType) -> None:
+        if values is None:
+            return
+        # Without audio the user hears nothing of the session, so a microphone-only session has no use.
+        if self.enable_microphone.as_bool() and not self.enable_audio.as_bool():
+            raise exceptions.ui.ValidationError(gettext("Enable Microphone requires Enable Audio"))
 
     @typing.override
     def is_ip_reachable(self, userservice: "models.UserService", ip: str) -> bool:
