@@ -29,6 +29,8 @@ Author: Adolfo Gómez, dkmaster at dkmon dot com
 """
 
 import logging
+import os
+import pwd
 import typing
 
 from django.apps import apps
@@ -40,6 +42,43 @@ from uds.core.util import singleton
 
 
 logger: logging.Logger = logging.getLogger(__name__)
+
+
+def _ensure_db_is_our_user() -> bool:
+    """
+    Ensures that the local sqlite database is owned by the user running the process.
+    If not, it will try to chown it to the current user.
+    """
+    # Get the current user
+    current_user = pwd.getpwuid(os.getuid()).pw_name
+
+    # Get the path to the local sqlite database
+    db_path = connections["persistent"].settings_dict["NAME"]
+
+    # Check if the database file exists
+    if os.path.exists(db_path):
+        # Get the owner of the database file
+        db_owner = pwd.getpwuid(os.stat(db_path).st_uid).pw_name
+
+        # If the owner is not the current user, try to chown it
+        if db_owner != current_user:
+            try:
+                os.chown(db_path, os.getuid(), os.getgid())
+                logger.info(
+                    "Changed ownership of local notifications database from %s to %s",
+                    db_owner,
+                    current_user,
+                )
+            except PermissionError:
+                logger.warning(
+                    "Cannot change ownership of local notifications database from %s to %s. "
+                    "Please ensure that the database is owned by the user running UDS.",
+                    db_owner,
+                    current_user,
+                )
+                return False
+
+    return True
 
 
 class NotificationsManager(metaclass=singleton.Singleton):
@@ -63,9 +102,13 @@ class NotificationsManager(metaclass=singleton.Singleton):
             with connections["persistent"].schema_editor() as schema_editor:
                 schema_editor.create_model(Notification)
         except Exception:  # nosec: intentionally catching all exceptions
-            # if fails, check if exists or mayby we cannot create it already...
+            # if fails, ensure that the db is owned by our user, and return False, so next time it will work
+            if not _ensure_db_is_our_user():
+                return False
+            # First, ownership. Must be ours
             try:
                 Notification.get_persistent_queryset().count()
+            # If permission error, try to chhown to ourself, return False, so next time it will work
             except Exception:
                 # Expected until the table is created (i.e. early startup or
                 # test environments). Debug level to avoid flooding the

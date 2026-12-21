@@ -90,9 +90,10 @@ class MessageProcessorThread(BaseThread):
 
     @typing.override
     def run(self) -> None:
-        while NotificationsManager.manager().ensure_local_db_exists() is False:
-            logger.info("Waiting for local notifications database to be ready...")
+        logger.info("Waiting for local notifications database to be ready...")
+        while NotificationsManager.manager().ensure_local_db_exists() is False and self._keep_running:
             time.sleep(1)
+        logger.info("Local notifications database is ready, starting notifications processing...")
 
         # Get a "look" at the DB, and log the notifications number awaiting
         # to be processed
