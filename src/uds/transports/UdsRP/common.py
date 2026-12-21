@@ -497,7 +497,7 @@ class BaseUdsRPTransport(transports.Transport):
             display=display,
             video=video,
             channels=TicketChannelPolicy(
-                audio=self.enable_audio.as_bool(),
+                audio=self.enable_audio.as_bool() or self.enable_microphone.as_bool(),
                 clipboard=self.enable_clipboard.as_bool(),
                 storage=self.enable_storage.as_bool(),
                 smartcard=self.enable_smartcard.as_bool(),

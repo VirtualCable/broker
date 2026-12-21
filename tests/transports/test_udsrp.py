@@ -366,13 +366,13 @@ class UdsRPTransportTest(UDSTestCase):
         self.assertFalse(channels["storage"])
         self.assertTrue(channels["lock"])
 
-    def test_payload_mic_follows_enable_microphone_not_audio(self) -> None:
+    def test_payload_mic_implies_audio(self) -> None:
         transport = self._transport()
         transport.enable_audio.value = False
         transport.enable_microphone.value = True
 
         channels = self._payload(transport)["channels"]
-        self.assertFalse(channels["audio"])
+        self.assertTrue(channels["audio"])
         self.assertTrue(channels["mic"])
 
     # --- Structure ------------------------------------------------------
