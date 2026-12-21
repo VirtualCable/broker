@@ -541,7 +541,7 @@ class BaseUdsRPTransport(transports.Transport):
             screen_height=height,
             window_mode=self.window_mode.value,
             redirections=UrpRedirections(
-                audio=self.enable_audio.as_bool(),
+                audio=self.enable_audio.as_bool() or self.enable_microphone.as_bool(),
                 mic=self.enable_microphone.as_bool(),
                 clipboard=self.enable_clipboard.as_bool(),
                 printing=self.enable_printers.as_bool(),

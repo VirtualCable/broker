@@ -266,9 +266,25 @@ class UdsRPTransportTest(UDSTestCase):
         transport.enable_webcam.value = True
 
         redirections = self._params(transport)["redirections"]
-        self.assertFalse(redirections["audio"])
+        self.assertTrue(redirections["audio"])
         self.assertTrue(redirections["mic"])
         self.assertTrue(redirections["webcam"])
+
+    def test_launcher_audio_stays_off_without_audio_or_microphone(self) -> None:
+        transport = self._transport()
+        transport.enable_audio.value = False
+        transport.enable_microphone.value = False
+
+        self.assertFalse(self._params(transport)["redirections"]["audio"])
+
+    def test_launcher_audio_on_with_audio_and_microphone(self) -> None:
+        transport = self._transport()
+        transport.enable_audio.value = True
+        transport.enable_microphone.value = True
+
+        redirections = self._params(transport)["redirections"]
+        self.assertTrue(redirections["audio"])
+        self.assertTrue(redirections["mic"])
 
     # --- Ticket payload (agent session definition) ---------------------
 
