@@ -35,6 +35,7 @@ import typing
 from unittest import mock
 
 from tests.utils.test import UDSTestCase
+from uds.core import exceptions
 from uds.core import types
 from uds.transports.UdsRP.common import (
     DEFAULT_SCREEN_SIZE,
@@ -265,9 +266,25 @@ class UdsRPTransportTest(UDSTestCase):
         transport.enable_webcam.value = True
 
         redirections = self._params(transport)["redirections"]
-        self.assertFalse(redirections["audio"])
+        self.assertTrue(redirections["audio"])
         self.assertTrue(redirections["mic"])
         self.assertTrue(redirections["webcam"])
+
+    def test_launcher_audio_stays_off_without_audio_or_microphone(self) -> None:
+        transport = self._transport()
+        transport.enable_audio.value = False
+        transport.enable_microphone.value = False
+
+        self.assertFalse(self._params(transport)["redirections"]["audio"])
+
+    def test_launcher_audio_on_with_audio_and_microphone(self) -> None:
+        transport = self._transport()
+        transport.enable_audio.value = True
+        transport.enable_microphone.value = True
+
+        redirections = self._params(transport)["redirections"]
+        self.assertTrue(redirections["audio"])
+        self.assertTrue(redirections["mic"])
 
     # --- Ticket payload (agent session definition) ---------------------
 
@@ -375,6 +392,41 @@ class UdsRPTransportTest(UDSTestCase):
         self.assertTrue(channels["audio"])
         self.assertTrue(channels["mic"])
 
+    def test_payload_audio_on_with_audio_and_microphone(self) -> None:
+        transport = self._transport()
+        transport.enable_audio.value = True
+        transport.enable_microphone.value = True
+
+        channels = self._payload(transport)["channels"]
+        self.assertTrue(channels["audio"])
+        self.assertTrue(channels["mic"])
+
+    def test_form_rejects_microphone_without_audio(self) -> None:
+        with self.assertRaises(exceptions.ui.ValidationError):
+            UdsRPTransport(self.create_environment(), {"enable_audio": False, "enable_microphone": True})
+
+    def test_form_accepts_microphone_with_audio(self) -> None:
+        transport = UdsRPTransport(self.create_environment(), {"enable_audio": True, "enable_microphone": True})
+        self.assertTrue(transport.enable_microphone.as_bool())
+
+    def test_form_accepts_audio_without_microphone(self) -> None:
+        transport = UdsRPTransport(
+            self.create_environment(), {"enable_audio": True, "enable_microphone": False}
+        )
+        self.assertTrue(transport.enable_audio.as_bool())
+        self.assertFalse(transport.enable_microphone.as_bool())
+
+    def test_stored_microphone_without_audio_still_loads(self) -> None:
+        stored = self._transport()
+        stored.enable_audio.value = False
+        stored.enable_microphone.value = True
+
+        loaded = self._transport()
+        loaded.unmarshal(stored.marshal())
+
+        self.assertTrue(loaded.enable_microphone.as_bool())
+        self.assertFalse(loaded.enable_audio.as_bool())
+
     # --- Structure ------------------------------------------------------
 
     def test_transport_exposes_every_base_field(self) -> None:
@@ -452,6 +504,10 @@ class TUdsRPTransportTest(UDSTestCase):
             self.assertEqual(create_for_tunnel.call_args.kwargs["port"], transport.server_port.as_int())
             self.assertEqual(create_for_tunnel.call_args.kwargs["extra"]["version"], 1)
             return params, create_for_tunnel
+
+    def test_form_rejects_microphone_without_audio(self) -> None:
+        with self.assertRaises(exceptions.ui.ValidationError):
+            TUdsRPTransport(self.create_environment(), {"enable_audio": False, "enable_microphone": True})
 
     def test_group_is_tunneled(self) -> None:
         self.assertEqual(TUdsRPTransport.type_group, types.transports.Grouping.TUNNELED)
