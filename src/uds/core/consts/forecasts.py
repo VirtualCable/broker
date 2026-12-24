@@ -115,3 +115,7 @@ SATURATION_CONNECTIONS_DEFAULT: typing.Final[int] = 0
 # TTL for the cached server/group saturation computations (the underlying
 # profiles are cached separately by get_profile)
 SATURATION_CACHE_TIMEOUT: typing.Final[int] = 6 * 3600  # 6 hours
+
+# Share of a service pool's maximum capacity that the daily peak of assigned user
+# services has to reach for the day to count as full (dashboard "days full").
+POOL_FULL_THRESHOLD: typing.Final[float] = 0.9
