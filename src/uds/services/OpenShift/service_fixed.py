@@ -60,7 +60,9 @@ class OpenshiftServiceFixed(FixedService):  # pylint: disable=too-many-public-me
 
     type_name = _("Fixed VMs Pool")
     type_type = "OpenshiftFixedService"
-    type_description = _("This service provides access to a fixed group of selected VMs on Openshift")
+    type_description = _(
+        "This service provides access to a fixed group of selected VMs on OpenShift Virtualization"
+    )
     icon_file = "service.png"
 
     can_reset = True

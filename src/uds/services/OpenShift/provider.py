@@ -68,11 +68,11 @@ class OpenshiftProvider(ServiceProvider):
         OpenshiftLinkedService,
         OpenshiftServiceFixed,
     ]
-    type_name = _("Openshift")
+    type_name = _("OpenShift Virtualization")
     type_type = "OpenshiftProvider"
-    type_description = _("Openshift based VMs provider")
+    type_description = _("OpenShift Virtualization based VMs provider")
     icon_file = "provider.png"
-    type_group = core_types.services.ProviderGrouping.CLOUD_PROVIDERS
+    type_group = core_types.services.ProviderGrouping.HYPERVISORS
 
     # Gui
     cluster_url = gui.TextField(
