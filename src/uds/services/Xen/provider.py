@@ -84,11 +84,11 @@ class XenProvider(ServiceProvider):  # pylint: disable=too-many-public-methods
     # : Name to show the administrator. This string will be translated BEFORE
     # : sending it to administration interface, so don't forget to
     # : mark it as _ (using gettext_noop)
-    type_name = _("Xenserver/XCP-NG Platforms")
+    type_name = _("XenServer/XCP-ng")
     # : Type used internally to identify this provider
     type_type = "XenPlatform"
     # : Description shown at administration interface for this provider
-    type_description = _("XenServer and XCP-NG platforms service provider")
+    type_description = _("XenServer and XCP-ng service provider")
     # : Icon file used as icon for this provider. This string will be translated
     # : BEFORE sending it to administration interface, so don't forget to
     # : mark it as _ (using gettext_noop)
