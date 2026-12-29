@@ -67,7 +67,7 @@ managers.downloads_manager().register(
 )
 
 REMOTE_PROTOCOL_WINDOWS_INSTALLER: typing.Final[str] = f"UDSRemoteProtocolSetup-{VERSION}.exe"
-REMOTE_PROTOCOL_LINUX_PACKAGES: typing.Final[str] = "udsremote-server*.deb"
+REMOTE_PROTOCOL_LINUX_PACKAGES: typing.Final[str] = "UDSRemoteProtocolSetup_*.deb"
 
 
 def register_remote_protocol_installers(folder: str, register: collections.abc.Callable[..., None]) -> None:
