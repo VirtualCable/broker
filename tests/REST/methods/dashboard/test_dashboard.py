@@ -61,7 +61,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 _WIDGETS: typing.Final[tuple[str, ...]] = (
     "kpis",
     "peak_concurrency",
-    "pool_saturation",
+    "pool_full_days",
     "cache_efficiency",
     "tunnel_usage",
     "client_platforms",
@@ -101,6 +101,18 @@ class DashboardTest(rest.test.RESTTestCase):
         self.assertGreaterEqual(min(timeouts), 5 * 60)
         self.assertLessEqual(max(timeouts), 15 * 60)
         self.assertGreater(len(timeouts), 1)
+
+    def test_pool_full_days_is_rebuilt_when_its_closed_day_changes(self) -> None:
+        self.login()
+        closed_days = [1_000 * 86_400, 1_001 * 86_400]
+        with (
+            mock.patch.object(dashboard, "last_closed_end_stamp", side_effect=closed_days),
+            mock.patch.object(dashboard, "full_days_per_pool", return_value=[]) as build,
+        ):
+            for _ in closed_days:
+                response = self.client.rest_get("dashboard/pool_full_days?days=77")
+                self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(build.call_count, len(closed_days))
 
     def test_days_is_clamped_to_the_sane_range(self) -> None:
         self.assertEqual(self._data("?days=99999&flush=1")["days"], 365)

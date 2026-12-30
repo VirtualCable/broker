@@ -55,7 +55,7 @@ class OpenshiftLinkedService(OpenshiftService):
 
     type_name = _("VM linked clone")
     type_type = "OpenshiftLinkedService"
-    type_description = _("This service provides access to linked clones of a VM on Openshift")
+    type_description = _("This service provides access to linked clones of a VM on OpenShift Virtualization")
     icon_file = "service.png"
 
     # L2 cache keeps machines stopped, and a non persistent machine loses its disk when stopped

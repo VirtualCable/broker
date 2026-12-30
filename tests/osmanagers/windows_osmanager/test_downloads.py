@@ -38,8 +38,8 @@ from uds.osmanagers.WindowsOsManager import register_remote_protocol_installers
 WINDOWS_INSTALLER = f"UDSRemoteProtocolSetup-{VERSION}.exe"
 TEST_BUILD = f"UDSRemoteProtocolSetup-{VERSION}-TEST.exe"
 UNSIGNED_BUILD = f"UDSRemoteProtocolSetup-{VERSION}-UNSIGNED.exe"
-LINUX_DEBIAN = "udsremote-server_1.0.0-1~debian13_amd64.deb"
-LINUX_UBUNTU = "udsremote-server_1.0.0-1~ubuntu2604_amd64.deb"
+LINUX_DEBIAN = f"udsremoteprotocol_{VERSION}_amd64-debian13.deb"
+LINUX_UBUNTU = f"udsremoteprotocol_{VERSION}_amd64-ubuntu2604.deb"
 WINDOWS_MIMETYPE = "application/vnd.microsoft.portable-executable"
 DEBIAN_MIMETYPE = "application/vnd.debian.binary-package"
 
@@ -99,6 +99,6 @@ class WindowsOsManagerDownloadsTest(UDSTestCase):
         self.assertEqual(self.registered(), [])
 
     def test_other_files_are_not_registered(self) -> None:
-        self.put("udsremote-server.txt")
+        self.put(f"udsremoteprotocol_{VERSION}_amd64-debian13.txt")
         self.put("UDSRemoteProtocolSetup.exe")
         self.assertEqual(self.registered(), [])

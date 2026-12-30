@@ -228,7 +228,7 @@ class CuratedToolsJsonRpcTest(rest.test.RESTTestCase):
         result = json.loads(self._result_text(body))
         self.assertEqual(result["days"], 7)
         self.assertIn("kpis", result)
-        for widget in ("pool_saturation", "failed_logins"):
+        for widget in ("pool_full_days", "failed_logins"):
             self.assertIn(widget, result)
 
     def test_get_dashboard_single_widget(self) -> None:

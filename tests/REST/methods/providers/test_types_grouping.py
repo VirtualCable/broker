@@ -35,6 +35,7 @@ import typing
 from unittest import mock
 
 from uds.core import services, types
+from uds.services.Harvester.provider import HarvesterProvider
 from uds.services.LXD.provider import LXDProvider
 from uds.services.OVirt.provider import OVirtProvider
 from uds.services.OpenGnsys.provider import OGProvider
@@ -55,10 +56,11 @@ OPEN_PROVIDER_GROUPS: typing.Final[dict[type[services.ServiceProvider], Grouping
     XenProvider: Grouping.HYPERVISORS,
     OVirtProvider: Grouping.HYPERVISORS,
     LXDProvider: Grouping.HYPERVISORS,
+    HarvesterProvider: Grouping.HYPERVISORS,
     OpenStackProvider: Grouping.CLOUD_PROVIDERS,
     OpenStackProviderLegacy: Grouping.CLOUD_PROVIDERS,
     OpenNebulaProvider: Grouping.CLOUD_PROVIDERS,
-    OpenshiftProvider: Grouping.CLOUD_PROVIDERS,
+    OpenshiftProvider: Grouping.HYPERVISORS,
     PhysicalMachinesProvider: Grouping.EXISTING_MACHINES,
     OGProvider: Grouping.EXISTING_MACHINES,
 }

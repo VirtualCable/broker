@@ -59,6 +59,7 @@ from uds.core import types
 from uds.core.types.states import State
 from uds.core.util.cache import Cache
 from uds.core.util.model import sql_now
+from uds.core.util.stats.pool_full_days import full_days_per_pool, last_closed_end_stamp
 
 # Report classes reused for their (already optimized) get_data() queries
 from uds.reports.lists.failed_logins import FailedLoginsReport
@@ -66,7 +67,6 @@ from uds.reports.stats.base import StatsReport
 from uds.reports.stats.cache_efficiency import CacheEfficiencyReport
 from uds.reports.stats.client_platforms import ClientPlatformsReport
 from uds.reports.stats.peak_concurrency import PeakConcurrencyReport
-from uds.reports.stats.pool_saturation import PoolSaturationReport
 from uds.reports.stats.session_duration import SessionDurationReport
 from uds.reports.stats.top_users import TopUsersReport
 from uds.reports.stats.tunnel_usage import TunnelUsageReport
@@ -91,7 +91,7 @@ TOP_ROWS: typing.Final[int] = 25
 SECTIONS: typing.Final[tuple[str, ...]] = (
     "kpis",
     "peak_concurrency",
-    "pool_saturation",
+    "pool_full_days",
     "cache_efficiency",
     "tunnel_usage",
     "client_platforms",
@@ -100,6 +100,9 @@ SECTIONS: typing.Final[tuple[str, ...]] = (
     "userservice_errors",
     "failed_logins",
 )
+# Sections whose window closes on a database-clock day boundary instead of on the
+# dates of the cache key: their entries carry that boundary too.
+STAMP_WINDOW_SECTIONS: typing.Final[frozenset[str]] = frozenset({"pool_full_days"})
 
 
 def _cache_timeout() -> int:
@@ -184,14 +187,15 @@ class Dashboard(Handler):
         self,
         start_date: datetime.date,
         end_date: datetime.date,
+        days: int,
     ) -> dict[str, collections.abc.Callable[[], typing.Any]]:
-        """Builder of every report-backed section, bound to one date range."""
+        """Builder of every report-backed section, bound to one date range and period length."""
 
         def peak_concurrency() -> typing.Any:
             return _report_data(PeakConcurrencyReport, start_date, end_date)[:TOP_ROWS]
 
-        def pool_saturation() -> typing.Any:
-            return _report_data(PoolSaturationReport, start_date, end_date)[:TOP_ROWS]
+        def pool_full_days() -> typing.Any:
+            return full_days_per_pool(days)[:TOP_ROWS]
 
         def cache_efficiency() -> typing.Any:
             return _report_data(CacheEfficiencyReport, start_date, end_date)[:TOP_ROWS]
@@ -240,7 +244,7 @@ class Dashboard(Handler):
 
         return {
             "peak_concurrency": peak_concurrency,
-            "pool_saturation": pool_saturation,
+            "pool_full_days": pool_full_days,
             "cache_efficiency": cache_efficiency,
             "tunnel_usage": tunnel_usage,
             "client_platforms": client_platforms,
@@ -255,11 +259,12 @@ class Dashboard(Handler):
         name: str,
         start_date: datetime.date,
         end_date: datetime.date,
+        days: int,
     ) -> tuple[dict[str, typing.Any], bool]:
         """Build one section for the given window. The flag tells whether it built cleanly."""
         if name == "kpis":
             return {"generated": sql_now(), "data": self._kpis()}, True
-        data, built = self._widget(name, self._builders(start_date, end_date)[name])
+        data, built = self._widget(name, self._builders(start_date, end_date, days)[name])
         # When this section was built. Stays frozen in the cached copy, so the
         # GUI "Updated" label reflects the real data age, not the fetch time.
         return {"generated": sql_now(), "data": data}, built
@@ -272,9 +277,11 @@ class Dashboard(Handler):
         start_date = since.date()
         end_date = until.date() + datetime.timedelta(days=1)
         cache_key = f"dashboard-{days}-{start_date.isoformat()}-{end_date.isoformat()}-{name}"
+        if name in STAMP_WINDOW_SECTIONS:
+            cache_key += f"-{last_closed_end_stamp()}"
         built: dict[str, typing.Any] | None = None if flush else cache.get(cache_key)
         if built is None:
-            built, ok = self._build_section(name, start_date, end_date)
+            built, ok = self._build_section(name, start_date, end_date, days)
             if ok:
                 cache.put(cache_key, built, _cache_timeout())
         return {

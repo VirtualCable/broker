@@ -60,7 +60,7 @@ if typing.TYPE_CHECKING:
 class OpenshiftService(DynamicService):
     type_name = _("VM clone")
     type_type = "OpenshiftFullService"
-    type_description = _("This service provides access to cloned VMs on Openshift")
+    type_description = _("This service provides access to cloned VMs on OpenShift Virtualization")
     icon_file = "service.png"
 
     uses_cache = True  # Cache are running machine awaiting to be assigned

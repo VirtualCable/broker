@@ -219,6 +219,8 @@ class ServerRegisterTest(rest.test.RESTTestCase):
         # Hostname is present as DNS SAN (clients may connect by name)
         san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         self.assertIn(self._data["hostname"], san.get_values_for_type(x509.DNSName))
+        # The local launcher connects over loopback and validates the pinned certificate for it
+        self.assertIn("127.0.0.1", [str(address) for address in san.get_values_for_type(x509.IPAddress)])
 
     def test_generated_certificate_is_not_a_ca(self) -> None:
         """
@@ -240,6 +242,25 @@ class ServerRegisterTest(rest.test.RESTTestCase):
         self.assertIsNone(bc.path_length)
         # Still self-signed: issuer == subject
         self.assertEqual(cert.issuer, cert.subject)
+
+    def test_generated_certificate_covers_loopback_for_rds(self) -> None:
+        """
+        The RDS certificate is also valid for 127.0.0.1: the local launcher
+        connects over loopback and validates the pinned certificate for that address.
+        """
+        from cryptography import x509
+
+        from uds.core.util import security
+
+        ip = random_ip_v4()
+        hostname = random_hostname()
+        _key, cert_pem, _pw = security.create_self_signed_cert(ip, with_password=True, hostname=hostname)
+        cert = x509.load_pem_x509_certificate(cert_pem.encode())
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        ip_sans = [str(address) for address in san.get_values_for_type(x509.IPAddress)]
+        self.assertIn("127.0.0.1", ip_sans)
+        self.assertIn(ip, ip_sans)
+        self.assertIn(hostname, san.get_values_for_type(x509.DNSName))
 
     def test_register_client_certificate_unchanged(self) -> None:
         """

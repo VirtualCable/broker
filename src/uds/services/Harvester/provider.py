@@ -65,7 +65,7 @@ class HarvesterProvider(ServiceProvider):
     type_type = "HarvesterProvider"
     type_description = _("SUSE Virtualization (Harvester/KubeVirt) based VMs provider")
     icon_file = "provider.png"
-    type_group = core_types.services.ProviderGrouping.CLOUD_PROVIDERS
+    type_group = core_types.services.ProviderGrouping.HYPERVISORS
 
     api_url = gui.TextField(
         order=1,
