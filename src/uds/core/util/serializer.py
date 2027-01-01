@@ -37,20 +37,25 @@ import typing
 
 from django.conf import settings
 
+from uds.core import consts
 from uds.core.managers.crypto import CryptoManager
 
 logger: logging.Logger = logging.getLogger(__name__)
 
-CURRENT_SERIALIZER_VERSION: typing.Final[bytes] = getattr(settings, "SERIALIZER_VERSION", "v0").encode()
+CURRENT_SERIALIZER_VERSION: typing.Final[bytes] = getattr(
+    settings, "SERIALIZER_VERSION", consts.security.SERIALIZER_VERSION_V2.decode()
+).encode()
 
 SERIALIZERS: typing.Final[collections.abc.Mapping[bytes, collections.abc.Callable[[typing.Any], bytes]]] = {
     b"v0": lambda x: x,
     b"v1": CryptoManager.manager().fast_crypt,
+    consts.security.SERIALIZER_VERSION_V2: CryptoManager.manager().serializer_v2_encrypt,
 }
 
 DESERIALIZERS: typing.Final[collections.abc.Mapping[bytes, collections.abc.Callable[[bytes], bytes]]] = {
     b"v0": lambda x: x,
     b"v1": CryptoManager.manager().fast_decrypt,
+    consts.security.SERIALIZER_VERSION_V2: CryptoManager.manager().serializer_v2_decrypt,
 }
 
 

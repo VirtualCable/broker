@@ -72,6 +72,15 @@ COMPAT_CBC_INIT_VECTOR: typing.Final[bytes] = b"udsinitvectoruds"
 # passwords produce 16-byte ciphertexts that never pass the >20 bytes check.
 PASSWORD_ENCRYPTION_MAGIC: typing.Final[bytes] = b"UPW"
 
+# Serializer v2 format (``uds.core.util.serializer``): AES-256-GCM with a
+# random per-record nonce and a key derived via HKDF-SHA256 from the full
+# SECRET_KEY. Blob layout: ``v2 || nonce || ciphertext+tag``.
+SERIALIZER_VERSION_V2: typing.Final[bytes] = b"v2"
+SERIALIZER_V2_NONCE_SIZE: typing.Final[int] = 12
+SERIALIZER_V2_TAG_SIZE: typing.Final[int] = 16
+SERIALIZER_V2_KEY_SIZE: typing.Final[int] = 32
+SERIALIZER_V2_KEY_INFO: typing.Final[bytes] = b"uds-serializer-v2"
+
 
 def rsa_key_fingerprint(key: str) -> str:
     """Returns the SHA256 fingerprint of an RSA key PEM for comparison purposes."""
