@@ -59,6 +59,11 @@ DESERIALIZERS: typing.Final[collections.abc.Mapping[bytes, collections.abc.Calla
 }
 
 
+def is_current_version(data: bytes) -> bool:
+    """Returns True if the serialized blob uses the current serializer version."""
+    return data[: len(CURRENT_SERIALIZER_VERSION)] == CURRENT_SERIALIZER_VERSION
+
+
 def serialize(obj: typing.Any) -> bytes:
     """
     Serializes an object to a json string
