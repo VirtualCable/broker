@@ -1768,7 +1768,7 @@ class UserInterface(metaclass=UserInterfaceType):
             values: list of serilizes (as bytes) values
 
         Returns:
-            bool -- True if values were unserialized using OLD method, False if using new one
+            bool -- True if values need to be re-marshalled (old format or old serializer version), False otherwise
 
         Note:
             If returns True, the manager will try to remarshall the values using the new method
@@ -1809,7 +1809,16 @@ class UserInterface(metaclass=UserInterfaceType):
             logger.debug("Empty values on unserialize_fields")
             return False
 
-        fields: list[typing.Any] = serializer.deserialize(values) or []
+        deserialized = serializer.deserialize(values)
+        if deserialized is None:
+            # Corrupted or undecryptable data: do not mark for upgrade so the
+            # current (default) values are not persisted over it
+            return False
+
+        # A blob stored with an older serializer version (v0/v1) is valid, so
+        # ask the owner (Module.unmarshal) to re-marshal and persist it as v2
+        needs_upgrade = not serializer.is_current_version(values)
+        fields: list[typing.Any] = typing.cast("list[typing.Any]", deserialized)
 
         # Dict of translations from old_field_name to field_name
         field_names_translations: dict[str, str] = self._get_fieldname_translations()
@@ -1855,7 +1864,7 @@ class UserInterface(metaclass=UserInterfaceType):
 
             self._gui[field_name].value = FIELD_DECODERS[internal_field_type](field_value)
 
-        return False
+        return needs_upgrade
 
     def deserialize_from_old_format(self, values: bytes) -> None:
         """

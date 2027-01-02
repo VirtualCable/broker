@@ -63,6 +63,13 @@ class SerializerV2Test(UDSTestCase):
                 self.assertTrue(blob.startswith(b"v2"))
                 self.assertEqual(serializer.deserialize(blob), value)
 
+    def test_is_current_version(self) -> None:
+        self.assertTrue(serializer.is_current_version(serializer.serialize({"a": 1})))
+        self.assertFalse(serializer.is_current_version(b"v0" + b"whatever"))
+        self.assertFalse(serializer.is_current_version(b"v1" + b"whatever"))
+        self.assertFalse(serializer.is_current_version(pickle.dumps({"legacy": True})))
+        self.assertFalse(serializer.is_current_version(b""))
+
     def test_v2_blob_layout(self) -> None:
         blob = serializer.serialize({"a": 1})
         self.assertEqual(blob[:2], b"v2")

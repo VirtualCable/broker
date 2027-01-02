@@ -30,7 +30,10 @@
 Author: Adolfo Gómez, dkmaster at dkmon dot com
 """
 
+import base64
 import logging
+import lzma
+import pickle  # nosec:  Used in tests to build legacy blobs
 import typing
 
 from unittest import mock
@@ -41,6 +44,7 @@ from uds.core.managers.crypto import CryptoManager
 from uds.core.managers.crypto import UDSK
 from uds.core.ui.user_interface import FIELD_DECODERS
 from uds.core.ui.user_interface import UserInterface
+from uds.core.util import serializer
 
 # We use commit/rollback
 from ...utils.test import UDSTestCase
@@ -101,7 +105,9 @@ def old_serialize_form(ui: "UserInterface") -> bytes:
             # logger.debug('Serializing value {0}'.format(v.value))
             val = MULTIVALUE_FIELD + pickle.dumps(v.value, protocol=0)
         elif v.is_type(types.ui.FieldType.PASSWORD):
-            val = PASSWORD_FIELD + CryptoManager.manager().aes256_cbc_encrypt(v.value.encode("utf8"), UDSK, True)
+            val = PASSWORD_FIELD + CryptoManager.manager().aes256_cbc_encrypt(
+                v.value.encode("utf8"), UDSK, True
+            )
         elif v.is_type(types.ui.FieldType.NUMERIC):
             val = str(v.as_int()).encode("utf8")
         elif v.is_type(types.ui.FieldType.CHECKBOX):
@@ -221,6 +227,58 @@ class UserinterfaceTest(UDSTestCase):
 
             # And strField should be loaded from str_field
             # self.assertEqual(ui.strField.value, ui2.str_field.value)
+
+    def test_old_serializer_version_requests_upgrade(self) -> None:
+        ui = TestingUserInterface()
+        data = ui.serialize_fields()
+        prefix_len = len(consts.ui.SERIALIZATION_HEADER) + len(consts.ui.SERIALIZATION_VERSION)
+        fields = serializer.deserialize(data[prefix_len:])
+        compressed = lzma.compress(pickle.dumps(fields))
+
+        for version, payload in (
+            (b"v0", compressed),
+            (b"v1", CryptoManager.manager().fast_crypt(compressed)),
+        ):
+            with self.subTest(version=version):
+                old_data = consts.ui.SERIALIZATION_HEADER + consts.ui.SERIALIZATION_VERSION + version + payload
+                ui2 = TestingUserInterface()
+                ui2.randomize_values()
+                self.assertTrue(ui2.deserialize_fields(old_data))  # Should request upgrade
+                self.assertEqual(ui, ui2)
+
+        # Current serializer version does not request upgrade
+        ui3 = TestingUserInterface()
+        ui3.randomize_values()
+        self.assertFalse(ui3.deserialize_fields(data))
+        self.assertEqual(ui, ui3)
+
+    def test_corrupted_serializer_blob_does_not_request_upgrade(self) -> None:
+        ui = TestingUserInterface()
+        corrupted = consts.ui.SERIALIZATION_HEADER + consts.ui.SERIALIZATION_VERSION + b"v0garbage"
+        self.assertFalse(ui.deserialize_fields(corrupted))
+
+    def test_lazy_upgrade_re_saves_model_as_v2(self) -> None:
+        from uds import models  # pylint: disable=import-outside-toplevel
+
+        provider = models.Provider.objects.create(
+            name="lazy-upgrade-provider",
+            comments="",
+            data_type="NonExistentProviderType",
+            data="",
+        )
+        compressed = lzma.compress(pickle.dumps([]))
+        old_marshal = consts.ui.SERIALIZATION_HEADER + consts.ui.SERIALIZATION_VERSION + b"v0" + compressed
+        provider.data = base64.b64encode(old_marshal).decode()
+        provider.save(update_fields=["data"])
+
+        instance = provider.get_instance()
+        self.assertFalse(instance.needs_upgrade())  # Reset after parent saved it
+
+        provider.refresh_from_db()
+        new_raw = base64.b64decode(provider.data)
+        self.assertTrue(
+            new_raw.startswith(consts.ui.SERIALIZATION_HEADER + consts.ui.SERIALIZATION_VERSION + b"v2")
+        )
 
     def test_legacy_password_loads_via_production_decoder(self) -> None:
         """
