@@ -94,7 +94,9 @@ if typing.TYPE_CHECKING:
 # Must match the client (crypt::consts::TICKET_SUITE) and the tunnel-server
 # (shared::crypt::kem::TICKET_SUITE) constants byte-for-byte.
 TICKET_SUITE: typing.Final[str] = "MLKEM1024-AES-256-GCM"
-UDSK: typing.Final[bytes] = settings.SECRET_KEY[8:24].encode()  # UDS key, new, for AES256, so it's 16 bytes length
+UDSK: typing.Final[bytes] = settings.SECRET_KEY[
+    8:24
+].encode()  # UDS key, new, for AES256, so it's 16 bytes length
 
 
 class CryptoManager(metaclass=singleton.Singleton):
@@ -104,7 +106,9 @@ class CryptoManager(metaclass=singleton.Singleton):
     def __init__(self) -> None:
         self._rsa = typing.cast(
             "RSAPrivateKey",
-            serialization.load_pem_private_key(settings.RSA_KEY.encode(), password=None, backend=default_backend()),
+            serialization.load_pem_private_key(
+                settings.RSA_KEY.encode(), password=None, backend=default_backend()
+            ),
         )
         self._namespace = uuid.UUID("627a37a5-e8db-431a-b783-73f7d20b4934")
 
@@ -219,7 +223,9 @@ class CryptoManager(metaclass=singleton.Singleton):
         aesgcm = aead.AESGCM(key)
         return aesgcm.encrypt(nonce, plaintext, aad)
 
-    def aes256_gcm_decrypt(self, key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes | None = None) -> bytes:
+    def aes256_gcm_decrypt(
+        self, key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes | None = None
+    ) -> bytes:
         if len(key) != 32:
             raise ValueError("AES-256-GCM key must be 32 bytes")
         if len(nonce) != 12:
@@ -227,6 +233,52 @@ class CryptoManager(metaclass=singleton.Singleton):
 
         aesgcm = aead.AESGCM(key)
         return aesgcm.decrypt(nonce, ciphertext, aad)
+
+    def hkdf_derive(self, secret: bytes, salt: bytes, info: bytes, length: int = 32) -> bytes:
+        """Derives a key from ``secret`` using HKDF-SHA256."""
+        return HKDF(
+            algorithm=hashes.SHA256(),
+            length=length,
+            salt=salt,
+            info=info,
+        ).derive(secret)
+
+    def serializer_v2_encrypt(self, data: bytes) -> bytes:
+        """
+        Encrypts a serializer payload using the v2 format:
+        ``nonce || AES-256-GCM ciphertext+tag``.
+
+        The key is derived from the full ``SECRET_KEY`` and the random
+        per-record nonce using HKDF-SHA256.
+        """
+        nonce = secrets.token_bytes(consts.security.SERIALIZER_V2_NONCE_SIZE)
+        key = self.hkdf_derive(
+            settings.SECRET_KEY.encode("utf-8"),
+            nonce,
+            consts.security.SERIALIZER_V2_KEY_INFO,
+            consts.security.SERIALIZER_V2_KEY_SIZE,
+        )
+        return nonce + self.aes256_gcm_encrypt(key, nonce, data, consts.security.SERIALIZER_VERSION_V2)
+
+    def serializer_v2_decrypt(self, data: bytes) -> bytes:
+        """
+        Decrypts a serializer v2 payload (``nonce || ciphertext+tag``).
+
+        AES-256-GCM verifies the integrity tag before returning the plaintext,
+        so tampered payloads raise before reaching decompression or pickle.
+        """
+        nonce_size = consts.security.SERIALIZER_V2_NONCE_SIZE
+        if len(data) < nonce_size + consts.security.SERIALIZER_V2_TAG_SIZE:
+            raise ValueError("Invalid serializer v2 data")
+        nonce = data[:nonce_size]
+        ciphertext = data[nonce_size:]
+        key = self.hkdf_derive(
+            settings.SECRET_KEY.encode("utf-8"),
+            nonce,
+            consts.security.SERIALIZER_V2_KEY_INFO,
+            consts.security.SERIALIZER_V2_KEY_SIZE,
+        )
+        return self.aes256_gcm_decrypt(key, nonce, ciphertext, consts.security.SERIALIZER_VERSION_V2)
 
     # Fast encription using django SECRET_KEY as key
     def fast_crypt(self, data: bytes) -> bytes:
@@ -453,7 +505,11 @@ class CryptoManager(metaclass=singleton.Singleton):
         return base64.b64encode(aesgcm.encrypt(bytes(nonce), plaintext.encode("utf-8"), None)).decode()
 
     def random_string(self, length: int = 40, digits: bool = True, punctuation: bool = False) -> str:
-        base = string.ascii_letters + (string.digits if digits else "") + (string.punctuation if punctuation else "")
+        base = (
+            string.ascii_letters
+            + (string.digits if digits else "")
+            + (string.punctuation if punctuation else "")
+        )
         return "".join(secrets.choice(base) for _ in range(length))
 
     def random_bytes(self, length: int = 32) -> bytes:

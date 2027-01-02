@@ -266,6 +266,12 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 # SESSION_COOKIE_AGE = 3600
 SESSION_COOKIE_HTTPONLY = True  # The session cookie must not be readable by scripts
 SESSION_SERIALIZER = "uds.core.util.session_serializer.SessionSerializer"
+# Serializer version used when writing new module blobs ("v0", "v1" or "v2").
+# Defaults to "v2" (AES-256-GCM, random nonce and integrity tag, key derived
+# from SECRET_KEY). Older "v0"/"v1" blobs are still readable.
+# Rollback note: older code cannot read "v2" blobs, so rolling back to a
+# release without v2 support would make those blobs unreadable.
+# SERIALIZER_VERSION = "v2"
 SESSION_COOKIE_SAMESITE = "Strict"  # Prevents cross-site session cookie leakage. SSO still works because auth_callback uses TicketStore (DB), not session.
 
 ROOT_URLCONF = "server.urls"
